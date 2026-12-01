@@ -1,6 +1,7 @@
 # nstc-review：國科會計畫審查機器人（合併版）
 
-**一般使用者請看 [使用說明.md](使用說明.md)**（雙擊 `開始審查.bat`）。本檔給維護者。
+**一般使用者請看 [使用說明.md](使用說明.md)**（雙擊 `開始審查.bat`），或網頁版使用指南 [docs/index.html](docs/index.html)
+（含流程圖、程式架構與交給自己 AI 助理執行的提示；線上版 https://kiwi710680.github.io/Review-workflow/ ）。本檔給維護者。
 
 合併兩個版本：
 - 流程骨架來自 `C:\Codex\Grade agent`：固定流程的 Python 程式、多模型後端、引用逐字核對、評語分數一致性、

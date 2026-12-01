@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>國科會計畫審查機器人 使用指南</title>
+<style>
+:root{
+  --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --line:#d8dee4; --soft:#f6f8fa;
+  --accent:#1f5f99; --warn-bg:#fff8e6; --warn-line:#e3b341; --code-bg:#f3f4f6;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#16191d; --fg:#e6e8eb; --muted:#9aa4ae; --line:#30363d; --soft:#1d2126;
+    --accent:#79b0e6; --warn-bg:#2b2414; --warn-line:#9e7a1f; --code-bg:#22272e;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#16191d; --fg:#e6e8eb; --muted:#9aa4ae; --line:#30363d; --soft:#1d2126;
+  --accent:#79b0e6; --warn-bg:#2b2414; --warn-line:#9e7a1f; --code-bg:#22272e;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.75 "Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:40px 16px 80px}
+h1{font-size:1.7rem;line-height:1.35;margin:0 0 6px}
+h2{font-size:1.25rem;margin:48px 0 12px;padding-top:12px;border-top:1px solid var(--line)}
+h3{font-size:1.05rem;margin:28px 0 8px}
+p,li{max-width:72ch}
+a{color:var(--accent)}
+.sub{color:var(--muted);margin:0 0 20px}
+nav.toc{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:12px 18px;margin:20px 0}
+nav.toc ol{margin:0;padding-left:1.3em}
+.note{background:var(--warn-bg);border-left:4px solid var(--warn-line);padding:12px 16px;margin:16px 0;border-radius:0 6px 6px 0}
+.note p{margin:4px 0}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:.92em;background:var(--code-bg);padding:1px 5px;border-radius:4px}
+pre{position:relative;background:var(--code-bg);border:1px solid var(--line);border-radius:6px;
+  padding:12px 14px;overflow-x:auto;margin:10px 0 16px;font-size:.9rem;line-height:1.6}
+pre code{background:none;padding:0;white-space:pre}
+pre.wrap{padding-top:38px}
+pre.wrap code{white-space:pre-wrap}
+pre:not(.wrap){padding-right:72px}
+button.copy{position:absolute;top:6px;right:6px;font:inherit;font-size:.78rem;padding:2px 10px;
+  border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--muted);cursor:pointer}
+button.copy:hover{color:var(--fg)}
+.table-wrap{overflow-x:auto;margin:10px 0 16px}
+table{border-collapse:collapse;width:100%;font-size:.94rem}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:600;white-space:nowrap}
+ol.steps>li{margin-bottom:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{border:1px solid var(--line);border-radius:6px;padding:12px 16px}
+.card h3{margin-top:4px}
+@media (max-width:640px){.two{grid-template-columns:1fr} h1{font-size:1.45rem}}
+footer{margin-top:56px;color:var(--muted);font-size:.88rem}
+/* diagrams */
+:root{--prog:#f6f8fa;--model:#e7f0fa;--model-stroke:#5b8fc4;--stroke:#8c959f}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--prog:#1d2126;--model:#1b2a3a;--model-stroke:#5a8cc0;--stroke:#6e7781}}
+:root[data-theme="dark"]{--prog:#1d2126;--model:#1b2a3a;--model-stroke:#5a8cc0;--stroke:#6e7781}
+.fig{overflow-x:auto;border:1px solid var(--line);border-radius:6px;padding:10px;margin:14px 0 6px}
+.fig svg{display:block;width:100%;height:auto;color:var(--stroke)}
+.figcap{color:var(--muted);font-size:.88rem;margin:0 0 16px}
+@media (max-width:640px){.fig svg{min-width:660px}}
+svg .p{fill:var(--prog);stroke:var(--stroke)}
+svg .m{fill:var(--model);stroke:var(--model-stroke)}
+svg .g{fill:none;stroke:var(--stroke);stroke-dasharray:0}
+svg .d{fill:none;stroke:var(--stroke);stroke-dasharray:5 4}
+svg .ln{fill:none;stroke:var(--stroke);stroke-width:1.4}
+svg .ln.dash{stroke-dasharray:5 4}
+svg text{fill:var(--fg);font-size:13px}
+svg .t2{fill:var(--muted);font-size:12px}
+svg .h{font-weight:600}
+svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
+</style>
+</head>
+<body>
+<main>
+
+<h1>國科會計畫審查機器人：使用指南</h1>
+<p class="sub">合併版 v1.1.0｜把團隊自己的計畫書草稿交給四位模擬委員，依十大重點審查，產出 HTML 審查報告、逐條修改建議與架構圖。</p>
+
+<div class="note">
+  <p><strong>使用前必讀</strong></p>
+  <p>只用於<strong>團隊自己的草稿</strong>。國科會規定不可把計畫書上傳 AI 工具；擔任委員時收到的他人計畫，不可使用本工具。</p>
+  <p>上傳前移除個資與未公開資料（例如主持人姓名）。過去計畫與審查意見只留在自己電腦。</p>
+  <p>本工具未經正式驗證。分數只用來排出最需要改的地方，重點是評語與架構。</p>
+</div>
+
+<nav class="toc" aria-label="目錄">
+<ol>
+  <li><a href="#what">它會做什麼</a></li>
+  <li><a href="#install">安裝（第一次）</a></li>
+  <li><a href="#run">雙擊使用</a></li>
+  <li><a href="#cli">指令列</a></li>
+  <li><a href="#ai">交給自己的 AI 助理執行</a></li>
+  <li><a href="#read">怎麼讀結果</a></li>
+  <li><a href="#figures">架構圖</a></li>
+  <li><a href="#arch">程式架構（給維護者與 AI 助理）</a></li>
+  <li><a href="#faq">常見問題</a></li>
+</ol>
+</nav>
+
+<h2 id="what">1. 它會做什麼</h2>
+<p>程式依固定流程執行，每一步做什麼都寫死在程式與 <code>config\</code> 裡，同一版本的結果可以前後比較。</p>
+
+<div class="fig">
+<svg viewBox="0 0 760 830" role="img" aria-labelledby="wf-title">
+<title id="wf-title">整體流程圖：輸入與入口 → 工作選單 → 共用分析 → 審查報告與架構圖兩條線同時執行 → 成果總覽</title>
+<defs><marker id="wf-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+
+<!-- inputs -->
+<rect class="p" x="40" y="20" width="330" height="56" rx="6"/>
+<text x="205" y="44" text-anchor="middle" class="h">輸入：計畫內容 CM03（PDF／DOCX）</text>
+<text x="205" y="64" text-anchor="middle" class="t2">可加中英文摘要 CM02</text>
+<rect class="p" x="390" y="20" width="330" height="56" rx="6"/>
+<text x="555" y="44" text-anchor="middle" class="h">入口：雙擊 開始審查.bat 或指令列</text>
+<text x="555" y="64" text-anchor="middle" class="t2">也可交給 AI 助理照 SKILL.md 執行</text>
+<line class="ln" x1="205" y1="76" x2="205" y2="108" marker-end="url(#wf-arr)"/>
+<line class="ln" x1="555" y1="76" x2="555" y2="108" marker-end="url(#wf-arr)"/>
+
+<!-- menu -->
+<rect class="p" x="40" y="110" width="680" height="48" rx="6"/>
+<text x="380" y="139" text-anchor="middle"><tspan class="h">工作選單</tspan>　1 審查報告｜2 架構圖｜3 兩者（預設）｜4、5 開發中</text>
+<line class="ln" x1="380" y1="158" x2="380" y2="188" marker-end="url(#wf-arr)"/>
+
+<!-- shared analysis -->
+<rect class="g" x="40" y="190" width="680" height="104" rx="8"/>
+<text x="56" y="212" class="h">共用分析（每份計畫只做一次，結果快取）</text>
+<rect class="p" x="60" y="226" width="180" height="52" rx="6"/>
+<text x="150" y="249" text-anchor="middle">讀檔</text>
+<text x="150" y="267" text-anchor="middle" class="t2">程式</text>
+<rect class="p" x="290" y="226" width="180" height="52" rx="6"/>
+<text x="380" y="249" text-anchor="middle">硬性檢查</text>
+<text x="380" y="267" text-anchor="middle" class="t2">程式：頁數、圖、字級…</text>
+<rect class="m" x="520" y="226" width="180" height="52" rx="6"/>
+<text x="610" y="249" text-anchor="middle">架構對應矩陣＋PECO</text>
+<text x="610" y="267" text-anchor="middle" class="t2">模型 ×1</text>
+<line class="ln" x1="240" y1="252" x2="288" y2="252" marker-end="url(#wf-arr)"/>
+<line class="ln" x1="470" y1="252" x2="518" y2="252" marker-end="url(#wf-arr)"/>
+
+<line class="ln" x1="200" y1="294" x2="200" y2="340" marker-end="url(#wf-arr)"/>
+<line class="ln" x1="480" y1="294" x2="480" y2="340" marker-end="url(#wf-arr)"/>
+<line class="ln dash" x1="660" y1="294" x2="660" y2="340" marker-end="url(#wf-arr)"/>
+
+<!-- column headers -->
+<text x="40" y="330" class="h">審查報告</text>
+<text x="380" y="330" class="h">架構圖</text>
+
+<!-- review column -->
+<rect class="m" x="40" y="342" width="320" height="50" rx="6"/>
+<text x="200" y="363" text-anchor="middle">新穎性：PubMed 分層檢索＋引用比對</text>
+<text x="200" y="381" text-anchor="middle" class="t2">程式＋模型 ×1（可關閉）</text>
+<line class="ln" x1="200" y1="392" x2="200" y2="412" marker-end="url(#wf-arr)"/>
+<rect class="m" x="40" y="414" width="320" height="50" rx="6"/>
+<text x="200" y="435" text-anchor="middle">四位委員 A–D 同時評 30 個細項</text>
+<text x="200" y="453" text-anchor="middle" class="t2">模型 ×4：領域、方法學、非本領域、細節格式</text>
+<line class="ln" x1="200" y1="464" x2="200" y2="484" marker-end="url(#wf-arr)"/>
+<rect class="p" x="40" y="486" width="320" height="50" rx="6"/>
+<text x="200" y="507" text-anchor="middle">彙整：分數、分歧、★ 致命、引用核對</text>
+<text x="200" y="525" text-anchor="middle" class="t2">程式</text>
+<line class="ln" x1="200" y1="536" x2="200" y2="556" marker-end="url(#wf-arr)"/>
+<rect class="m" x="40" y="558" width="320" height="50" rx="6"/>
+<text x="200" y="579" text-anchor="middle">修改建議、總評、預測</text>
+<text x="200" y="597" text-anchor="middle" class="t2">模型 ×1，再由程式做語氣自檢</text>
+<line class="ln" x1="200" y1="608" x2="200" y2="628" marker-end="url(#wf-arr)"/>
+<rect class="p" x="40" y="630" width="320" height="50" rx="6"/>
+<text x="200" y="651" text-anchor="middle">審查報告.html＋review.json</text>
+<text x="200" y="669" text-anchor="middle" class="t2">程式；可另記預測紀錄</text>
+
+<!-- figures column -->
+<rect class="m" x="380" y="342" width="200" height="50" rx="6"/>
+<text x="480" y="363" text-anchor="middle">每框整理成一句話</text>
+<text x="480" y="381" text-anchor="middle" class="t2">模型 ×1 → figure.yaml</text>
+<line class="ln" x1="480" y1="392" x2="480" y2="412" marker-end="url(#wf-arr)"/>
+<rect class="p" x="380" y="414" width="200" height="50" rx="6"/>
+<text x="480" y="435" text-anchor="middle">推薦版型 A／B／C／D</text>
+<text x="480" y="453" text-anchor="middle" class="t2">程式規則打分</text>
+<line class="ln" x1="480" y1="464" x2="480" y2="484" marker-end="url(#wf-arr)"/>
+<rect class="p" x="380" y="486" width="200" height="50" rx="6"/>
+<text x="480" y="507" text-anchor="middle">畫成 PowerPoint</text>
+<text x="480" y="525" text-anchor="middle" class="t2">程式；可直接改字</text>
+<line class="ln" x1="480" y1="536" x2="480" y2="556" marker-end="url(#wf-arr)"/>
+<rect class="p" x="380" y="558" width="200" height="50" rx="6"/>
+<text x="480" y="579" text-anchor="middle">PNG 預覽＋四段式 prompt</text>
+<text x="480" y="597" text-anchor="middle" class="t2">程式（PNG 需 PowerPoint）</text>
+
+<!-- in development -->
+<rect class="d" x="600" y="342" width="120" height="122" rx="6"/>
+<text x="660" y="366" text-anchor="middle" class="t2">開發中</text>
+<text x="660" y="398" text-anchor="middle">甘特圖</text>
+<text x="660" y="418" text-anchor="middle">與經費</text>
+<text x="660" y="446" text-anchor="middle">內容草稿</text>
+
+<!-- to overview -->
+<line class="ln" x1="200" y1="680" x2="200" y2="718" marker-end="url(#wf-arr)"/>
+<line class="ln" x1="480" y1="608" x2="480" y2="718" marker-end="url(#wf-arr)"/>
+<line class="ln dash" x1="660" y1="464" x2="660" y2="718" marker-end="url(#wf-arr)"/>
+<rect class="p" x="40" y="720" width="680" height="50" rx="6"/>
+<text x="380" y="742" text-anchor="middle" class="h">成果總覽.html</text>
+<text x="380" y="760" text-anchor="middle" class="t2">一頁連到審查報告、架構圖預覽與 prompt；某項失敗時寫出原因</text>
+
+<!-- legend -->
+<rect class="p" x="40" y="796" width="22" height="14" rx="3"/>
+<text x="70" y="808" class="t2">程式（每次結果相同）</text>
+<rect class="m" x="230" y="796" width="22" height="14" rx="3"/>
+<text x="260" y="808" class="t2">呼叫模型</text>
+<rect class="d" x="360" y="796" width="22" height="14" rx="3"/>
+<text x="390" y="808" class="t2">開發中</text>
+</svg>
+</div>
+<p class="figcap">圖 1　整體流程。審查約 7 次模型呼叫；審查報告與架構圖兩條線同時執行，共用同一份架構對應矩陣。</p>
+<div class="table-wrap"><table>
+<tr><th>步驟</th><th>內容</th><th>誰做</th></tr>
+<tr><td>1 硬性檢查</td><td>頁數、圖、黑白、字級、近五年文獻、追蹤修訂殘留、日期、語氣用詞</td><td>程式</td></tr>
+<tr><td>2 架構對應矩陣</td><td>每個 Aim 的研究缺口、資料、方法、產出、備案、年期</td><td>模型 ×1</td></tr>
+<tr><td>3 新穎性</td><td>PubMed 分層檢索，比對你有沒有引用最相近的研究</td><td>程式＋模型 ×1</td></tr>
+<tr><td>4 四位委員</td><td>A 領域、B 方法學、C 非本領域、D 細節格式，依十大重點 30 個細項判定</td><td>模型 ×4（同時）</td></tr>
+<tr><td>5 彙整</td><td>分數換算、意見分歧、★ 致命缺口、引用逐字核對、評語與分數一致性</td><td>程式</td></tr>
+<tr><td>6 修改建議</td><td>依致命／重要／小修排序，附改寫範例與預測（通過／邊緣／不通過）</td><td>模型 ×1</td></tr>
+<tr><td>架構圖（可選）</td><td>從矩陣整理內容，畫成 4 種可編輯的 PowerPoint 版型並推薦一種</td><td>模型 ×1＋程式</td></tr>
+</table></div>
+
+<h2 id="install">2. 安裝（第一次）</h2>
+<ol class="steps">
+<li>安裝 <strong>Python 3.10 以上</strong>（安裝時勾選 <em>Add Python to PATH</em>）與 <strong>Git</strong>。</li>
+<li>下載程式：
+<pre><code>git clone https://github.com/kiwi710680/Review-workflow.git nstc-review</code></pre>
+<pre><code>cd nstc-review</code></pre>
+不會用 Git 的話，也可以到 <a href="https://github.com/kiwi710680/Review-workflow">GitHub 頁面</a>按 <em>Code → Download ZIP</em> 再解壓縮，資料夾改名為 <code>nstc-review</code>。</li>
+<li>安裝套件：
+<pre><code>pip install -r requirements.txt</code></pre></li>
+<li>準備一個模型帳號（擇一），程式會透過它呼叫模型，不需另外付 API 費用：
+<div class="table-wrap"><table>
+<tr><th>選項</th><th>要做的事</th><th>建議用途</th><th><code>--backend</code></th></tr>
+<tr><td>Claude 訂閱（建議）</td><td>安裝 Claude Code，在 PowerShell 執行 <code>claude</code>，輸入 <code>/login</code></td><td>正式使用</td><td><code>claude-cli</code>（預設）</td></tr>
+<tr><td>ChatGPT 訂閱</td><td>安裝 Codex 並登入</td><td>第二意見；比較慢</td><td><code>codex-cli</code></td></tr>
+<tr><td>Gemini（免費）</td><td><code>npm install -g @google/gemini-cli</code>，執行 <code>gemini</code> 登入</td><td>只用合成檔測試</td><td><code>gemini-cli</code></td></tr>
+<tr><td>不用模型</td><td>不需帳號，結果是固定的假資料</td><td>確認安裝成功</td><td><code>offline</code></td></tr>
+</table></div></li>
+<li>送未公開計畫前，到 claude.ai 或 ChatGPT 的資料控制設定，確認是否允許拿對話訓練模型。</li>
+</ol>
+<p>確認安裝成功（不連網、不用模型，不到 1 分鐘）：</p>
+<pre><code>python tests/smoke_test.py</code></pre>
+<p>最後一行出現「全部通過」就可以了。</p>
+
+<h2 id="run">3. 雙擊使用</h2>
+<ol class="steps">
+<li>雙擊資料夾裡的 <strong><code>開始審查.bat</code></strong>。</li>
+<li>選檔：<strong>計畫內容（表 CM03）PDF</strong>，可同時多選<strong>中英文摘要（表 CM02）</strong>。
+建議用可選取文字的 PDF；DOCX 也能跑，但頁數、圖、黑白、字級檢查需要 PDF。</li>
+<li>選要做什麼：
+<div class="table-wrap"><table>
+<tr><th>選項</th><th>內容</th></tr>
+<tr><td>1</td><td>審查報告</td></tr>
+<tr><td>2</td><td>架構圖</td></tr>
+<tr><td><strong>3（預設）</strong></td><td>審查報告＋架構圖</td></tr>
+<tr><td>4、5</td><td>甘特圖與經費、內容草稿（開發中，選了會先略過）</td></tr>
+<tr><td>6／7</td><td>全部／自選</td></tr>
+</table></div></li>
+<li>有選架構圖時，再選要產哪幾種：4 種全部（推薦排第一，預設）、只產推薦，或自選版型字母。</li>
+<li>選模型；有選審查時，再輸入計畫第一年的西元年、要不要做 PubMed 檢索、要不要記入預測紀錄。</li>
+<li>等待：審查＋架構圖約 8–10 分鐘，只產圖約 3–5 分鐘。完成後自動打開 <strong>成果總覽.html</strong>，一頁連到所有產出。</li>
+</ol>
+<p>結果都在 <code>reviews\&lt;檔名&gt;-&lt;時間&gt;\</code>。這個資料夾不會進 Git，請不要手動上傳到 GitHub。</p>
+
+<h2 id="cli">4. 指令列</h2>
+<p>Windows PowerShell 先設定 UTF-8：</p>
+<pre><code>$env:PYTHONUTF8 = "1"</code></pre>
+<p>審查＋架構圖（最常用）：</p>
+<pre><code>python -m reviewer run "計畫內容.pdf" "中英文摘要.pdf" --do review,figures --start-year 2027 --open</code></pre>
+<p>先用附的合成計畫書試一次（不用模型）：</p>
+<pre><code>python -m reviewer run examples\synthetic\synthetic_flawed.pdf --backend offline --do review --no-pubmed --open</code></pre>
+<div class="table-wrap"><table>
+<tr><th>選項</th><th>說明</th></tr>
+<tr><td><code>--do review,figures</code></td><td>要做的工作，逗號分隔；只要審查填 <code>review</code>，只要架構圖填 <code>figures</code></td></tr>
+<tr><td><code>--figures all</code></td><td>架構圖：<code>all</code>（預設，推薦排第一）、<code>recommended</code>、或版型字母如 <code>AC</code></td></tr>
+<tr><td><code>--backend codex-cli</code></td><td>換模型：<code>claude-cli</code>（預設）、<code>codex-cli</code>、<code>gemini-cli</code>、<code>gemini-api</code>、<code>claude</code>（付費 API）、<code>offline</code></td></tr>
+<tr><td><code>--start-year 2027</code></td><td>計畫第一年，用來檢查成果日期是否早於計畫開始</td></tr>
+<tr><td><code>--page-limit 25</code></td><td>頁數上限</td></tr>
+<tr><td><code>--no-pubmed</code></td><td>不做新穎性檢索</td></tr>
+<tr><td><code>--no-cache</code></td><td>不沿用先前的架構對應矩陣，重新分析</td></tr>
+<tr><td><code>--serial</code></td><td>逐一執行（預設同時執行）</td></tr>
+<tr><td><code>--log-prediction 簡稱</code></td><td>把預測記進 <code>reviews\prediction_log.csv</code>（送件前用最終版跑，做前瞻驗證）</td></tr>
+</table></div>
+<p>其他指令：</p>
+<div class="table-wrap"><table>
+<tr><th>指令</th><th>用途</th></tr>
+<tr><td><code>python -m reviewer render reviews\&lt;資料夾&gt;\review.json</code></td><td>重產報告，不重跑模型</td></tr>
+<tr><td><code>python -m reviewer figures 架構圖\figure.yaml --styles CA</code></td><td>改完架構圖內容後重畫</td></tr>
+<tr><td><code>python -m reviewer gantt 我的計畫.yaml</code></td><td>甘特圖（格式見 <code>extras\plan_example.yaml</code>）</td></tr>
+</table></div>
+
+<h2 id="ai">5. 交給自己的 AI 助理執行</h2>
+<p>能在你電腦上執行指令的 AI 助理（Claude Code、Codex、Gemini CLI）可以代你跑完整流程。
+網頁版聊天（claude.ai、ChatGPT 網頁）無法執行程式，請改用上面的雙擊方式。</p>
+
+<div class="two">
+<div class="card">
+<h3>Claude Code</h3>
+<p>在 <code>nstc-review</code> 資料夾開啟 Claude Code。資料夾裡的 <code>SKILL.md</code> 是給它的操作說明，可以直接說：「照 SKILL.md 幫我審查這份計畫書」並給檔案路徑；也可以貼下面的提示。</p>
+</div>
+<div class="card">
+<h3>Codex、Gemini CLI 或其他</h3>
+<p>在 <code>nstc-review</code> 資料夾開啟後，貼上下面的提示，把檔案路徑與年份換成你的。</p>
+</div>
+</div>
+
+<h3>貼給 AI 助理的提示</h3>
+<pre class="wrap"><code id="ai-prompt">請用目前資料夾裡的國科會計畫審查機器人（nstc-review）審查我的計畫書草稿。
+
+先讀 SKILL.md 與 使用說明.md，照裡面的規則做：
+1. 這是我們團隊自己的草稿，不是我擔任委員時收到的他人計畫。
+2. 不要自己讀計畫書重新評分；審查一律由程式執行，你只負責執行程式、讀結果、向我說明。
+3. 執行（Windows PowerShell 先設 $env:PYTHONUTF8 = "1"）：
+   python -m reviewer run "&lt;計畫內容.pdf&gt;" "&lt;中英文摘要.pdf&gt;" --do review,figures --start-year &lt;計畫第一年西元年&gt;
+   審查約 10–20 分鐘，請在背景執行並等它完成，不要中途重跑。
+4. 完成後打開 reviews\&lt;檔名&gt;-&lt;時間&gt;\成果總覽.html，用 3–5 句話告訴我：
+   - 預測與四位委員平均（提醒我分數只是輔助、未經正式驗證）；
+   - 最優先的 2–3 條「致命／重要」修改建議，附頁碼；
+   - 「一致性與引用提醒」裡有沒有找不到原文的引用或評語與分數不一致，請我人工核對；
+   - 推薦的架構圖版型與理由，以及有幾個框寫 [需作者補]。
+5. 不要把 reviews\ 的內容上傳、commit 或貼到其他網站；不要另外叫 AI 畫圖。</code></pre>
+
+<h2 id="read">6. 怎麼讀結果</h2>
+<p>先打開 <strong>成果總覽.html</strong>，再點進審查報告與架構圖。</p>
+<div class="table-wrap"><table>
+<tr><th>報告區塊</th><th>看什麼</th></tr>
+<tr><td>總覽</td><td>預測、四位平均、意見分歧、總評、★ 致命缺口、建議保留的 3 個優點</td></tr>
+<tr><td>修改建議</td><td>依致命 → 重要 → 小修排序；每條有位置與原文、問題、修改動作、改寫範例、連動修改、工作量。<code>[需作者補：…]</code> 是要你補的資料</td></tr>
+<tr><td>架構對應矩陣</td><td>每個 Aim 的研究缺口、資料、方法、產出、備案、年期；孤兒段落與年期壓力測試</td></tr>
+<tr><td>十大重點</td><td>每點四位委員的分數；展開可看每個細項的判定與理由</td></tr>
+<tr><td>四位委員</td><td>各自的優缺點與每點評語</td></tr>
+<tr><td>新穎性</td><td>最相近研究的相同／不同面向、有沒有被你引用、可能遺漏的關鍵文獻</td></tr>
+<tr><td>硬性檢查</td><td>頁數、圖、黑白、字級、近五年文獻等</td></tr>
+<tr><td>一致性與引用提醒</td><td>引用找不到原文、評語與分數不一致、機器人自己的用詞問題（請人工核對）</td></tr>
+</table></div>
+
+<h2 id="figures">7. 架構圖</h2>
+<ul>
+<li>四種版型：<strong>A 矩陣</strong>、<strong>B 泳道</strong>（多年期）、<strong>C 匯流</strong>（多條研究軌）、<strong>D 機制</strong>（不是機制研究就不產 D）。</li>
+<li>框內文字用計畫書自己的用詞，每框一句話；找不到的寫 <code>[需作者補]</code>。</li>
+<li>產出在 <code>架構圖\</code>：<code>architecture.pptx</code>（推薦版型在第 1 頁，可直接改字）、每頁 PNG 預覽（需要電腦有 PowerPoint）、
+<code>figure.yaml</code>、每個版型一份四段式 prompt（美學、參考、意圖、護欄）。</li>
+<li>想改內容：編輯 <code>figure.yaml</code> 後執行
+<pre><code>python -m reviewer figures 架構圖\figure.yaml</code></pre></li>
+<li>預設不叫 AI 畫圖：AI 風格明顯的圖容易被委員扣分。prompt 只給想用其他工具的人參考。</li>
+</ul>
+
+<h2 id="arch">8. 程式架構（給維護者與 AI 助理）</h2>
+<p>三個入口都走同一個調度器；審查規則只放在 <code>config\</code>，程式碼不寫死評分標準。換模型只換最下層的後端。</p>
+<div class="fig">
+<svg viewBox="0 0 820 560" role="img" aria-labelledby="ar-title">
+<title id="ar-title">程式架構圖：入口、調度、流程、模組、模型後端五層，右側是外部服務、設定檔與輸出</title>
+<defs><marker id="ar-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+
+<!-- layer labels -->
+<text x="20" y="54" class="t2">入口</text>
+<text x="20" y="144" class="t2">調度</text>
+<text x="20" y="234" class="t2">流程</text>
+<text x="20" y="346" class="t2">模組</text>
+<text x="20" y="472" class="t2">模型後端</text>
+
+<!-- entry -->
+<rect class="p" x="120" y="22" width="148" height="56" rx="6"/>
+<text x="194" y="45" text-anchor="middle" class="mono">wizard.py</text>
+<text x="194" y="65" text-anchor="middle" class="t2">雙擊 開始審查.bat</text>
+<rect class="p" x="281" y="22" width="148" height="56" rx="6"/>
+<text x="355" y="45" text-anchor="middle" class="mono">__main__.py</text>
+<text x="355" y="65" text-anchor="middle" class="t2">python -m reviewer</text>
+<rect class="p" x="442" y="22" width="148" height="56" rx="6"/>
+<text x="516" y="45" text-anchor="middle" class="mono">SKILL.md</text>
+<text x="516" y="65" text-anchor="middle" class="t2">AI 助理照著執行</text>
+<line class="ln" x1="194" y1="78" x2="194" y2="110" marker-end="url(#ar-arr)"/>
+<line class="ln" x1="355" y1="78" x2="355" y2="110" marker-end="url(#ar-arr)"/>
+<line class="ln" x1="516" y1="78" x2="516" y2="110" marker-end="url(#ar-arr)"/>
+
+<!-- orchestration -->
+<rect class="p" x="120" y="112" width="470" height="56" rx="6"/>
+<text x="355" y="135" text-anchor="middle"><tspan class="mono">tasks.py</tspan>　run_tasks()</text>
+<text x="355" y="155" text-anchor="middle" class="t2">工作選單、共用一次分析、審查與產圖同時執行、寫成果總覽</text>
+<line class="ln" x1="234" y1="168" x2="234" y2="200" marker-end="url(#ar-arr)"/>
+<line class="ln" x1="476" y1="168" x2="476" y2="200" marker-end="url(#ar-arr)"/>
+
+<!-- pipeline -->
+<rect class="p" x="120" y="202" width="228" height="56" rx="6"/>
+<text x="234" y="225" text-anchor="middle" class="mono">pipeline.py</text>
+<text x="234" y="245" text-anchor="middle" class="t2">prepare() 共用分析＋快取、review()</text>
+<rect class="p" x="362" y="202" width="228" height="56" rx="6"/>
+<text x="476" y="225" text-anchor="middle" class="mono">figures.py</text>
+<text x="476" y="245" text-anchor="middle" class="t2">整理內容、推薦版型、畫圖、PNG</text>
+<line class="ln" x1="234" y1="258" x2="234" y2="290" marker-end="url(#ar-arr)"/>
+<line class="ln" x1="476" y1="258" x2="476" y2="290" marker-end="url(#ar-arr)"/>
+
+<!-- modules -->
+<rect class="g" x="110" y="284" width="490" height="128" rx="8"/>
+<rect class="p" x="120" y="294" width="108" height="50" rx="5"/>
+<text x="174" y="315" text-anchor="middle" class="mono">parse.py</text>
+<text x="174" y="334" text-anchor="middle" class="t2">讀 PDF／DOCX</text>
+<rect class="p" x="241" y="294" width="108" height="50" rx="5"/>
+<text x="295" y="315" text-anchor="middle" class="mono">hard_checks.py</text>
+<text x="295" y="334" text-anchor="middle" class="t2">硬性檢查</text>
+<rect class="m" x="362" y="294" width="108" height="50" rx="5"/>
+<text x="416" y="315" text-anchor="middle" class="mono">stages.py</text>
+<text x="416" y="334" text-anchor="middle" class="t2">提示與 schema</text>
+<rect class="m" x="482" y="294" width="108" height="50" rx="5"/>
+<text x="536" y="315" text-anchor="middle" class="mono">novelty.py</text>
+<text x="536" y="334" text-anchor="middle" class="t2">PubMed 檢索</text>
+<rect class="p" x="120" y="354" width="108" height="50" rx="5"/>
+<text x="174" y="375" text-anchor="middle" class="mono">aggregate.py</text>
+<text x="174" y="394" text-anchor="middle" class="t2">彙整與核對</text>
+<rect class="p" x="241" y="354" width="108" height="50" rx="5"/>
+<text x="295" y="375" text-anchor="middle" class="mono">report.py</text>
+<text x="295" y="394" text-anchor="middle" class="t2">HTML 報告</text>
+<rect class="p" x="362" y="354" width="108" height="50" rx="5"/>
+<text x="416" y="375" text-anchor="middle" class="mono">predlog.py</text>
+<text x="416" y="394" text-anchor="middle" class="t2">預測紀錄</text>
+<rect class="p" x="482" y="354" width="108" height="50" rx="5"/>
+<text x="536" y="375" text-anchor="middle" class="mono">extras/</text>
+<text x="536" y="394" text-anchor="middle" class="t2">圖版型、甘特圖</text>
+<line class="ln" x1="355" y1="412" x2="355" y2="442" marker-end="url(#ar-arr)"/>
+
+<!-- backends -->
+<rect class="m" x="120" y="444" width="470" height="60" rx="6"/>
+<text x="355" y="468" text-anchor="middle"><tspan class="mono">llm.py</tspan>＋<tspan class="mono">backends_alt.py</tspan>（＋<tspan class="mono">offline.py</tspan>）</text>
+<text x="355" y="490" text-anchor="middle" class="t2">claude-cli（預設）・codex-cli・gemini-cli・gemini-api・claude API・offline</text>
+
+<!-- side: external -->
+<rect class="d" x="615" y="22" width="190" height="146" rx="6"/>
+<text x="631" y="46" class="h">外部服務</text>
+<text x="631" y="74" class="t2">PubMed（連網，新穎性）</text>
+<text x="631" y="98" class="t2">模型帳號（連網，後端）</text>
+<text x="631" y="122" class="t2">PowerPoint（本機，轉 PNG）</text>
+
+<!-- side: config -->
+<rect class="p" x="615" y="202" width="190" height="142" rx="6"/>
+<text x="631" y="226" class="h mono">config/</text>
+<text x="631" y="252" class="t2">checklist10.yaml 十大重點</text>
+<text x="631" y="276" class="t2">reviewers4.yaml 四委員</text>
+<text x="631" y="300" class="t2">bot_version.yaml 版本</text>
+<text x="631" y="324" class="t2">references/ 規格原文</text>
+<line class="ln dash" x1="615" y1="319" x2="592" y2="319" marker-end="url(#ar-arr)"/>
+
+<!-- side: outputs -->
+<rect class="p" x="615" y="378" width="190" height="126" rx="6"/>
+<text x="631" y="402" class="h mono">reviews/</text>
+<text x="631" y="428" class="t2">不進 git</text>
+<text x="631" y="452" class="t2">&lt;檔名-時間&gt;/ 所有產出</text>
+<text x="631" y="476" class="t2">_cache/ 架構矩陣快取</text>
+<text x="631" y="496" class="t2">prediction_log.csv</text>
+<line class="ln dash" x1="590" y1="379" x2="613" y2="395" marker-end="url(#ar-arr)"/>
+
+<!-- legend -->
+<rect class="p" x="120" y="530" width="22" height="14" rx="3"/>
+<text x="150" y="542" class="t2">程式</text>
+<rect class="m" x="210" y="530" width="22" height="14" rx="3"/>
+<text x="240" y="542" class="t2">與模型有關</text>
+<rect class="d" x="340" y="530" width="22" height="14" rx="3"/>
+<text x="370" y="542" class="t2">外部服務</text>
+<text x="460" y="542" class="t2">虛線箭頭：讀規則／寫輸出</text>
+</svg>
+</div>
+<p class="figcap">圖 2　程式架構。改評分規則改 <code>config\</code>，改流程改 <code>pipeline.py</code>，加新工作改 <code>tasks.py</code>。</p>
+<div class="table-wrap"><table>
+<tr><th>想做的事</th><th>改哪裡</th></tr>
+<tr><td>新增或調整細項、權重、★ 致命</td><td><code>config\checklist10.yaml</code></td></tr>
+<tr><td>委員背景、分歧門檻</td><td><code>config\reviewers4.yaml</code></td></tr>
+<tr><td>模型提示與輸出格式</td><td><code>reviewer\stages.py</code>（快取會依提示內容自動失效；規則變了記得升版本號）</td></tr>
+<tr><td>新增一種產出（例如甘特圖）</td><td><code>reviewer\tasks.py</code> 的 <code>TASKS</code>／<code>AVAILABLE</code></td></tr>
+<tr><td>新增模型後端</td><td><code>reviewer\backends_alt.py</code>，介面是 <code>complete_json(system, content, schema, meta)</code></td></tr>
+<tr><td>改完確認沒壞</td><td><code>python tests/smoke_test.py</code></td></tr>
+</table></div>
+
+<h2 id="faq">9. 常見問題</h2>
+<div class="table-wrap"><table>
+<tr><th>狀況</th><th>處理</th></tr>
+<tr><td>「找不到 claude 指令」或「OAuth session expired」</td><td>安裝 Claude Code 後重開 PowerShell，執行 <code>claude</code>，輸入 <code>/login</code></td></tr>
+<tr><td>中文變亂碼</td><td>先執行 <code>$env:PYTHONUTF8 = "1"</code>；雙擊 bat 已自動設定</td></tr>
+<tr><td>掃描檔</td><td>讀不到字時程式會停止，請提供可選取文字的 PDF</td></tr>
+<tr><td>PubMed 失敗</td><td>不會中斷審查，報告會註明</td></tr>
+<tr><td>沒有 PNG 預覽</td><td>電腦沒有 PowerPoint；pptx 仍會產出</td></tr>
+<tr><td>跑很久</td><td>每份約 7 次模型呼叫；Codex 比 Claude 慢很多。同一份計畫再跑時會沿用先前的分析</td></tr>
+</table></div>
+
+<h3>想調整審查規則</h3>
+<p>十大重點細項與權重在 <code>config\checklist10.yaml</code>，四位委員在 <code>config\reviewers4.yaml</code>，版本在 <code>config\bot_version.yaml</code>。
+送件前把 <code>frozen</code> 改成 <code>true</code>，之後不要改 <code>config\</code>；改了規則就把版本號加一。詳見 <code>使用說明.md</code>。</p>
+
+<footer>國科會計畫審查機器人（合併版）v1.1.0。規則來源：整合規格 v1（<code>config\references\</code>）。</footer>
+</main>
+<script>
+document.querySelectorAll('pre').forEach(function(pre){
+  var b=document.createElement('button');
+  b.className='copy'; b.type='button'; b.textContent='複製';
+  b.addEventListener('click',function(){
+    var t=pre.querySelector('code').innerText;
+    var done=function(){b.textContent='已複製';setTimeout(function(){b.textContent='複製'},1500)};
+    if(navigator.clipboard){navigator.clipboard.writeText(t).then(done,function(){b.textContent='請手動選取'});}
+    else{b.textContent='請手動選取';}
+  });
+  pre.appendChild(b);
+});
+</script>
+</body>
+</html>
