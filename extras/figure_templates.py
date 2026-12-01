@@ -110,7 +110,7 @@ def footnote(sl, d, extra=""):
     t = d.get("footnote", "")
     tr = d.get("tracks", {})
     leg = "　".join(f"{'實線框' if v['style']=='solid' else '虛線框'} = {v['name']}" for v in tr.values())
-    label(sl, 0.4, 7.05, 12.5, 0.3, "　".join(x for x in [leg, extra, t] if x), size=8,
+    label(sl, 0.4, 7.05, 12.5, 0.3, "　".join(x for x in [leg, extra, t] if x), size=9,
           color=RGBColor(0x55, 0x55, 0x55))
 
 
@@ -165,7 +165,7 @@ def draw_swimlane(prs, d):
             if j < n - 1:
                 ax = cx + cw
                 arrow(sl, ax + 0.03, y + rh / 2, ax + gapx - 0.03, y + rh / 2)
-                label(sl, ax - 0.05, y + rh / 2 - 0.36, gapx + 0.1, 0.28, lane["links"][j], size=8, align=PP_ALIGN.CENTER)
+                label(sl, ax - 0.05, y + rh / 2 - 0.36, gapx + 0.1, 0.28, lane["links"][j], size=9, align=PP_ALIGN.CENTER)
         y += rh + 0.3
     box(sl, x0, y, lw_, 0.75, "每年產出", fill=None, line=ACCENT, lw=2.0, bold=True, size=12)
     for j, o in enumerate(s["outputs"]):

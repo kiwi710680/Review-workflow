@@ -15,8 +15,10 @@ description: 審查國科會（NSTC）研究計畫書草稿並產出 HTML 審查
 2. 向使用者確認：計畫第一年的西元年（不知道可略過）、檔案位置（計畫內容 CM03，可加中英文摘要 CM02）。
 3. 在本資料夾執行（Windows 先設 UTF-8）：
    ```
-   PYTHONUTF8=1 python -m reviewer review "<計畫內容.pdf>" "<中英文摘要.pdf>" --start-year <年>
+   PYTHONUTF8=1 python -m reviewer run "<計畫內容.pdf>" "<中英文摘要.pdf>" --do review,figures --start-year <年>
    ```
+   - 只要審查：`--do review`；只要架構圖：`--do figures`（`--figures all|recommended|AC`）。
+   - 完成後看 `reviews/<檔名>-<時間>/成果總覽.html`。
    - 預設模型是 `claude-cli`（Claude 訂閱）；可用 `--backend codex-cli` 等。
    - 審查約 10–20 分鐘，請用背景執行並等待完成。
    - 前瞻驗證：送件前用最終版本跑，加 `--log-prediction <計畫簡稱>`。
@@ -32,7 +34,8 @@ description: 審查國科會（NSTC）研究計畫書草稿並產出 HTML 審查
 ## 額外功能
 
 - 甘特圖：`python -m reviewer gantt <plan.yaml>`（格式見 `extras/plan_example.yaml`）。IRB、資料申請等時長由團隊填，不要猜。
-- 架構圖：`python -m reviewer figures <figure.yaml>`（格式見 `extras/figure_HTK.yaml`），產出 4 種 PowerPoint 原生版型。
+- 架構圖：`run --do figures` 自動產生；使用者改 `figure.yaml` 後用 `python -m reviewer figures <figure.yaml>` 重畫。
+  向使用者說明推薦版型與理由、[需作者補] 的框數；不要另外叫 AI 畫圖。
 - 經費估算：費率表尚未更新（`config/references/fee_table.md`），本版不做。
 
 ## 原則

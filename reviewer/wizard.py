@@ -59,9 +59,54 @@ def pick_files() -> list[str]:
         return [p.strip().strip('"') for p in raw.split(";") if p.strip()]
 
 
+def choose_tasks() -> set[str]:
+    from .tasks import AVAILABLE, PRESETS, TASKS
+
+    print("\n第 2 步：要做什麼？")
+    for key, _, label in PRESETS:
+        print(f"  {key}. {label}{'  ← 預設' if key == '3' else ''}")
+    print("  7. 自選（可複選，例如 1,2）：1 審查報告　2 架構圖　4 甘特圖與經費　5 草稿")
+    single = {"1": "review", "2": "figures", "4": "gantt", "5": "drafts"}
+    while True:
+        raw = input("請輸入編號（Enter = 3）：").strip() or "3"
+        if raw == "7":
+            raw = input("  請輸入要做的項目編號（例如 1,2）：").strip()
+            picked = {single[x.strip()] for x in raw.replace("，", ",").split(",") if x.strip() in single}
+        else:
+            picked = next((t for k, t, _ in PRESETS if k == raw), None) or set()
+        if not picked:
+            print("  請輸入清單中的數字。")
+            continue
+        ready = picked & AVAILABLE
+        later = picked - AVAILABLE
+        if later:
+            print("  「" + "、".join(TASKS[t] for t in sorted(later)) + "」還在開發中，這次先略過。")
+        if ready:
+            return ready
+        print("  請至少選一項目前可用的功能（審查報告或架構圖）。")
+
+
+def choose_figures() -> str:
+    print("\n第 3 步：架構圖要產哪幾種？")
+    print("  1. 4 種全部，推薦版型排第一  ← 預設")
+    print("  2. 只產推薦版型")
+    print("  3. 自選（A 矩陣、B 泳道、C 匯流、D 機制，例如 AC）")
+    while True:
+        raw = input("請輸入編號（Enter = 1）：").strip() or "1"
+        if raw == "1":
+            return "all"
+        if raw == "2":
+            return "recommended"
+        if raw == "3":
+            letters = "".join(ch for ch in input("  請輸入版型字母：").upper() if ch in "ABCD")
+            if letters:
+                return letters
+        print("  請輸入清單中的數字。")
+
+
 def run() -> int:
     from .__main__ import make_backend
-    from .pipeline import run as run_pipeline
+    from .tasks import run_tasks
 
     print("=" * 62)
     print(" 國科會計畫審查機器人（合併版）")
@@ -75,37 +120,41 @@ def run() -> int:
         return 1
     for f in files:
         print(f"  ・{Path(f).name}")
+    tasks = choose_tasks()
+    figure_choice = choose_figures() if "figures" in tasks else "all"
     menu = [(k, lab + ("" if available(k) else "（這台電腦找不到，請先安裝並登入）")) for k, lab in MENU]
     default = next((i for i, (k, _) in enumerate(MENU, 1) if available(k)), len(MENU))
     while True:
-        backend = choose("第 2 步：用哪個模型審查？", menu, default)
+        backend = choose("第 4 步：用哪個模型？", menu, default)
         if available(backend):
             break
         print("  這台電腦找不到這個模型的程式，請選其他項目。")
-    raw = input("\n第 3 步：計畫第一年的西元年（例如 2027；不知道直接按 Enter）：").strip()
-    start_year = int(raw) if raw.isdigit() and 2000 <= int(raw) <= 2100 else None
-    print("\n第 4 步：PubMed 新穎性檢索（只把研究主題的英文關鍵字送到 NCBI，不含計畫全文）")
-    pubmed = input("要檢索嗎？（Y/n）：").strip().lower() != "n"
-    short = ""
-    if backend != "offline":
-        short = input("\n第 5 步：要記入前瞻驗證預測紀錄嗎？輸入計畫簡稱即記錄，直接 Enter 跳過：").strip()
+    start_year, pubmed, short = None, False, ""
+    if "review" in tasks:
+        raw = input("\n第 5 步：計畫第一年的西元年（例如 2027；不知道直接按 Enter）：").strip()
+        start_year = int(raw) if raw.isdigit() and 2000 <= int(raw) <= 2100 else None
+        print("\n第 6 步：PubMed 新穎性檢索（只把研究主題的英文關鍵字送到 NCBI，不含計畫全文）")
+        pubmed = input("要檢索嗎？（Y/n）：").strip().lower() != "n"
+        if backend != "offline":
+            short = input("\n第 7 步：要記入前瞻驗證預測紀錄嗎？輸入計畫簡稱即記錄，直接 Enter 跳過：").strip()
 
     stem = next((Path(f).stem for f in files if "摘要" not in Path(f).stem), Path(files[0]).stem)
     out = ROOT / "reviews" / f"{stem}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-    print("\n開始審查，約需 10–20 分鐘，請不要關閉這個視窗。\n")
+    print("\n開始執行，審查約需 8–10 分鐘、只產圖約 3–5 分鐘，請不要關閉這個視窗。\n")
     try:
-        res = run_pipeline(files, make_backend(backend), out, start_year=start_year, pubmed=pubmed)
+        summary = run_tasks(files, tasks, make_backend(backend), out, figure_choice=figure_choice,
+                            start_year=start_year, pubmed=pubmed)
     except SystemExit as e:
         print(f"\n無法開始：{e}")
         return 1
     except Exception as e:
-        print(f"\n審查失敗：{type(e).__name__}：{e}")
+        print(f"\n執行失敗：{type(e).__name__}：{e}")
         return 1
-    if short:
+    if short and summary.get("_review_result"):
         from .predlog import append
-        print(f"預測已寫入：{append(res, ROOT / 'reviews' / 'prediction_log.csv', short)}")
-    html = Path(res["_paths"]["html"]).resolve()
-    print(f"\n報告：{html}")
+        print(f"預測已寫入：{append(summary['_review_result'], ROOT / 'reviews' / 'prediction_log.csv', short)}")
+    html = Path(summary["_overview"]).resolve()
+    print(f"\n成果總覽：{html}")
     webbrowser.open(html.as_uri())
     return 0
 

@@ -153,7 +153,147 @@ with tempfile.TemporaryDirectory() as tmp:
     except ValueError:
         check(True, "空白 PDF 被擋下，不送模型")
 
-print("6. 額外功能（同事腳本）")
+print("6. 架構圖與工作選單")
+from reviewer import figures as fg, tasks as tk  # noqa: E402
+content = {"title": "T", "main_question": "Q", "footnote": "", "tracks": [{"key": "A", "name": "資料庫軌"},
+           {"key": "B", "name": "RCT 軌"}],
+           "matrix_rows": [{"track": "A", "label": f"Q{i}", "question": "q" * 60, "data": "", "method": "m",
+                            "answer": "a", "limitation": "l"} for i in range(1, 4)] + [{"track": "Z", "label": "Q9",
+                            "question": "q", "data": "d", "method": "m", "answer": "a", "limitation": "l"}],
+           "integration": "整合", "feedback": "回饋",
+           "swimlane": {"years": ["第一年", "第二年", "第三年"], "lanes": [{"track": "A", "cells": ["x"], "links": []}],
+                        "outputs": ["o1"]},
+           "convergence": {"inputs": [{"track": "A", "title": "t", "lines": ["l"]}], "output_title": "o",
+                           "output_lines": [], "feedback": "f"},
+           "pathway": {"applicable": False, "steps": [], "intervention_at": 9, "intervention_text": ""},
+           "suggested_style": "A", "suggested_reason": ""}
+yd = fg.to_template_yaml(content, "fallback")
+check(len(yd["matrix"]["rows"][0]["cells"][0]) <= fg.MAX_BOX, "框內文字截到上限")
+check(yd["matrix"]["rows"][0]["cells"][1] == fg.NEED, "空白欄位填 [需作者補]，不捏造")
+check(yd["matrix"]["rows"][3]["track"] == "A", "不存在的研究軌改用第一條")
+check(len(yd["swimlane"]["lanes"][0]["cells"]) == 3 and len(yd["swimlane"]["lanes"][0]["links"]) == 2,
+      "泳道補齊為年數格、年數−1 個箭頭（同事版型的前提）")
+check("pathway" not in yd, "不是機制研究就不產 D")
+mx2 = {"aims": [{"label": f"Aim {i}", "cells": {"C3": {"text": "同一資料庫"}, "C4": {"text": "cohort"}}} for i in range(2)]}
+best, why = fg.recommend({**content, "suggested_style": "C"}, mx2)
+check(best == "C" and why["C"], "兩條研究軌、2 個 Aim → 推薦匯流型，附理由")
+mx4 = {"aims": [{"label": f"Aim {i}", "cells": {"C3": {"text": f"資料{i}"}, "C4": {"text": "cohort"}}} for i in range(4)]}
+best1, _ = fg.recommend({**content, "tracks": content["tracks"][:1], "swimlane": {"years": []},
+                         "data_sources": ["健保資料庫", "院內病歷"]}, mx4)
+check(best1 == "A", "單一研究軌、4 個子問題、2 種資料 → 推薦矩陣型")
+_, why1 = fg.recommend({**content, "data_sources": ["健保資料庫", "健保資料庫 "]}, mx4)
+check(not any("資料來源" in w for w in why1["A"]), "同一個資料來源不重複計算")
+fn = fg._footnote("A：甲；" * 60)
+check(len(fn) <= 220 and fn.endswith("甲"), "註腳在分號處截斷")
+with tempfile.TemporaryDirectory() as tmp:
+    drawn = fg.draw(yd, ["C", "A", "B", "D"], Path(tmp) / "x.pptx")
+    from pptx import Presentation
+    check(drawn == ["C", "A", "B"] and len(Presentation(str(Path(tmp) / "x.pptx")).slides) == 3,
+          "依推薦順序畫出有內容的版型（推薦在第 1 頁）")
+    pr = fg.prompt_for("A", yd, cfg["checklist"]["never_list"])
+    check(all(h in pr for h in ["## 美學", "## 參考", "## 意圖", "## 護欄"]), "四段式 prompt 四段齊全")
+    s = tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"review", "figures", "gantt"}, OfflineBackend(),
+                     Path(tmp) / "run", log=lambda *a: None)
+    ov = Path(s["_overview"]).read_text(encoding="utf-8")
+    check(s["tasks"] == ["review", "figures"] and s["pending"] == ["gantt"], "選了開發中的功能會略過並註明")
+    check("審查報告.html" in ov and "architecture.pptx" in ov and "{{" not in ov, "成果總覽連到審查報告與架構圖")
+    check((Path(tmp) / "run" / "架構圖" / "figure.yaml").exists() and (Path(tmp) / "run" / "analysis.json").exists(),
+          "產出 figure.yaml 與 analysis.json")
+    try:
+        tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"drafts"}, OfflineBackend(), Path(tmp) / "r2", log=lambda *a: None)
+        check(False, "只選開發中功能應提示")
+    except ValueError:
+        check(True, "只選開發中功能會提示，不執行")
+
+print("6b. 架構圖：驗收提出的邊界情況")
+typical = {"tracks": [{"key": "A", "name": "健保"}, {"key": "B", "name": "RCT"}], "data_sources": ["健保", "RCT"],
+           "swimlane": {"years": ["Y1", "Y2", "Y3"], "lanes": [{"track": "A", "cells": ["申請", "分析", "整合"],
+                                                               "links": ["承接", "承接"]}]}, "pathway": {}}
+check(fg.recommend(typical, mx4)[0] == "C", "資料庫＋RCT、3 個子問題、3 年 → 匯流型（不再被 A 或 B 蓋過）")
+mech = {**typical, "tracks": typical["tracks"][:1], "pathway": {"applicable": True}}
+mxm = {"aims": [{"label": "機制", "cells": {"C4": {"text": "檢測血清 S100β"}}}]}
+check(fg.recommend(mech, mxm)[0] == "D", "機制研究、3 年 → 機制型")
+check(fg.recommend({"pathway": {"applicable": True}}, {"aims": [{"label": "臨床路徑", "cells": {}}]})[0] != "D",
+      "「臨床路徑」不會誤判成機制研究")
+check(fg.recommend({"swimlane": {"years": ["Y1", "Y2"], "lanes": [{"cells": ["同", "同"]}]}}, {"aims": []})[1]["B"] == [],
+      "各年工作相同時不加泳道分數")
+dup = {"tracks": [{"key": "A", "name": "甲"}, {"key": "C", "name": "乙"}, {"key": "C", "name": "丙"}]}
+dd = fg.to_template_yaml(dup, "t")
+check(list(dd["tracks"]) == ["A", "C"] and dd["tracks"]["A"]["style"] == "solid" and len(fg.unique_tracks(dup)) == 2,
+      "重複的研究軌代號只算一次，第一條維持實線")
+bad_inputs = [
+    {"tracks": None, "swimlane": None, "matrix_rows": [{}], "convergence": {"inputs": [{}]},
+     "pathway": {"applicable": True, "steps": [{}, {}], "intervention_at": "two"}},
+    {"tracks": [{"name": "沒有 key"}], "matrix_rows": [{"label": None}] * 9,
+     "swimlane": {"years": ["一", "二", "三"], "lanes": [{"cells": ["a"], "links": ["亂填"]}] * 5}},
+    {},
+]
+ok_all = True
+with tempfile.TemporaryDirectory() as tmp:
+    from pptx import Presentation
+    from pptx.util import Emu
+    for i, bi in enumerate(bad_inputs):
+        try:
+            yy = fg.to_template_yaml(bi, "t")
+            yy.pop("_truncated", None)
+            fg.draw(yy, list("ABCD"), Path(tmp) / f"b{i}.pptx")
+        except Exception as e:  # noqa: BLE001
+            ok_all = False
+            print("     ", i, type(e).__name__, e)
+    check(ok_all, "缺欄位、None、錯誤型別、過多列的模型輸出都不會讓畫圖當掉")
+    big = {"tracks": [{"key": k, "name": k} for k in "ABC"],
+           "matrix_rows": [{"track": "A", "label": f"Q{i}", **{k: "x" * 40 for k in fg.CELL_KEYS}} for i in range(9)],
+           "swimlane": {"years": [f"Y{i}" for i in range(5)], "lanes": [{"track": "A", "cells": ["c"] * 5}] * 3,
+                        "outputs": ["o"] * 5},
+           "convergence": {"inputs": [{"track": "A", "title": "t", "lines": ["l"] * 3}] * 6, "output_title": "o",
+                           "output_lines": ["l"] * 3, "feedback": "f"},
+           "pathway": {"applicable": True, "steps": [{"level": "L", "text": "t", "measure": "m"}] * 6}}
+    yb = fg.to_template_yaml(big, "t")
+    check(len(yb.pop("_truncated")) == 3, "超過版面上限會截斷並註明（矩陣、泳道、匯流）")
+    fg.draw(yb, list("ABCD"), Path(tmp) / "big.pptx")
+    h = Presentation(str(Path(tmp) / "big.pptx")).slide_height
+    over = [sh.name for sl in Presentation(str(Path(tmp) / "big.pptx")).slides for sh in sl.shapes
+            if sh.top is not None and sh.top + sh.height > h + Emu(9144)]
+    check(not over, f"版面上限內的最大內容都在投影片範圍內（超出：{len(over)} 個圖形）")
+    for bad in ["XYZ", "E"]:
+        try:
+            fg.parse_choice(bad)
+            check(False, f"版型字母「{bad}」應該報錯")
+        except ValueError:
+            check(True, f"不認得的版型「{bad}」會報錯")
+    check(fg.parse_choice("") == "all", "沒填版型時預設全部")
+    check(fg.parse_choice("ca") == "CA" and fg.parse_choice("recommended") == "recommended", "版型選擇大小寫皆可")
+    edited = dict(yd)
+    edited["swimlane"] = {"years": ["一", "二", "三", "四"], "lanes": [{"track": "Z", "cells": ["a"], "links": []}],
+                          "outputs": []}
+    yp = Path(tmp) / "figure.yaml"
+    import yaml as _y
+    yp.write_text(_y.safe_dump(edited, allow_unicode=True), encoding="utf-8")
+    try:
+        rr = fg.redraw(yp, Path(tmp) / "re.pptx", "BA")
+        check(rr["drawn"] == ["B", "A"], "手改 figure.yaml（多加一年、研究軌代號亂改）仍可重畫")
+    except Exception as e:  # noqa: BLE001
+        check(False, f"手改 figure.yaml 重畫失敗：{e}")
+    try:
+        tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"review", "foo"}, OfflineBackend(), Path(tmp) / "r3",
+                     log=lambda *a: None)
+        check(False, "不認得的功能應報錯")
+    except ValueError:
+        check(True, "不認得的功能（--do foo）在開始前就報錯")
+
+
+def _all_required(sch):  # 嚴格 schema（Codex --output-schema）要求每個物件的屬性都列在 required
+    if sch.get("type") == "object":
+        return set(sch.get("properties", {})) == set(sch.get("required", [])) and all(
+            _all_required(v) for v in sch["properties"].values())
+    if sch.get("type") == "array":
+        return _all_required(sch["items"])
+    return True
+check(all(_all_required(s) for s in [fg.FIGURE_SCHEMA, stages.EXTRACT_SCHEMA, stages.NOVELTY_SCHEMA,
+                                     stages.REVISION_SCHEMA, stages.reviewer_schema(["1a"])]),
+      "所有 schema 的屬性都列在 required（嚴格模式可用）")
+
+print("7. 額外功能（同事腳本）")
 import subprocess  # noqa: E402
 with tempfile.TemporaryDirectory() as tmp:
     g = subprocess.run([sys.executable, "-m", "reviewer", "gantt", str(ROOT / "extras" / "plan_example.yaml"),

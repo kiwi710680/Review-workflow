@@ -51,20 +51,30 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="reviewer", description="國科會計畫審查機器人（合併版）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    r = sub.add_parser("review", help="審查一份計畫書")
-    r.add_argument("file", nargs="+", help="計畫內容（CM03）PDF/DOCX，可再加中英文摘要（CM02）")
-    r.add_argument("--backend", default="claude-cli", choices=BACKENDS)
-    r.add_argument("--model", default=None)
-    r.add_argument("--effort", default=None, choices=["low", "medium", "high", "xhigh", "max"])
-    r.add_argument("--start-year", type=_pos_year, default=None, help="計畫第一年的西元年（日期一致檢查用）")
-    r.add_argument("--page-limit", type=int, default=25)
-    r.add_argument("--no-pubmed", action="store_true", help="不做 PubMed 新穎性檢索")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("file", nargs="+", help="計畫內容（CM03）PDF/DOCX，可再加中英文摘要（CM02）")
+    common.add_argument("--backend", default="claude-cli", choices=BACKENDS)
+    common.add_argument("--model", default=None)
+    common.add_argument("--effort", default=None, choices=["low", "medium", "high", "xhigh", "max"])
+    common.add_argument("--start-year", type=_pos_year, default=None, help="計畫第一年的西元年（日期一致檢查用）")
+    common.add_argument("--page-limit", type=int, default=25)
+    common.add_argument("--no-pubmed", action="store_true", help="不做 PubMed 新穎性檢索")
+    common.add_argument("--serial", action="store_true", help="不同時執行（委員逐一、審查與產圖依序）")
+    common.add_argument("--out", default=None)
+    common.add_argument("--open", action="store_true", help="完成後打開報告")
+    common.add_argument("--no-cache", action="store_true", help="不沿用先前的架構對應矩陣，重新分析")
+
+    r = sub.add_parser("review", parents=[common], help="只做審查報告")
     r.add_argument("--concepts", default=None, help="手動提供 PECO 概念 YAML（格式同同事 concepts_HTK.yaml）")
-    r.add_argument("--serial", action="store_true", help="四位委員逐一執行")
     r.add_argument("--log-prediction", metavar="計畫簡稱", default=None,
                    help="把預測寫進 reviews/prediction_log.csv（前瞻驗證用）")
-    r.add_argument("--out", default=None)
-    r.add_argument("--open", action="store_true", help="完成後打開報告")
+
+    rn = sub.add_parser("run", parents=[common], help="選擇要做的工作：審查報告、架構圖（共用一次分析）")
+    rn.add_argument("--do", default="review,figures",
+                    help="逗號分隔：review、figures（gantt、drafts 開發中），預設 review,figures")
+    rn.add_argument("--figures", default="all",
+                    help="架構圖：all＝4 種（推薦排第一）、recommended＝只產推薦、或版型字母如 AC")
+    rn.add_argument("--log-prediction", metavar="計畫簡稱", default=None)
 
     rr = sub.add_parser("render", help="從 review.json 重新產生報告")
     rr.add_argument("json", nargs="+")
@@ -72,9 +82,10 @@ def main(argv=None) -> int:
     g = sub.add_parser("gantt", help="甘特圖與三方比對（同事 gantt.py）")
     g.add_argument("plan")
     g.add_argument("--out", default=None)
-    fgr = sub.add_parser("figures", help="4 種架構圖版型 PowerPoint（同事 figure_templates.py）")
+    fgr = sub.add_parser("figures", help="依 figure.yaml 重畫架構圖（同資料夾的 architecture.pptx 與 PNG）")
     fgr.add_argument("figure")
-    fgr.add_argument("--out", default=None)
+    fgr.add_argument("--styles", default="ABCD", help="要畫的版型與順序，例如 CA")
+    fgr.add_argument("--out", default=None, help="輸出 pptx 路徑，預設與 figure.yaml 同資料夾")
 
     a = ap.parse_args(argv)
     if a.cmd == "wizard":
@@ -90,9 +101,14 @@ def main(argv=None) -> int:
         out = a.out or str(ROOT / "outputs" / f"gantt-{stamp}")
         return subprocess.call([sys.executable, str(ROOT / "extras" / "gantt.py"), a.plan, "--out", out])
     if a.cmd == "figures":
-        out = a.out or str(ROOT / "outputs" / f"figures-{stamp}.pptx")
-        Path(out).parent.mkdir(parents=True, exist_ok=True)
-        return subprocess.call([sys.executable, str(ROOT / "extras" / "figure_templates.py"), a.figure, "--out", out])
+        from .figures import redraw
+        try:
+            res = redraw(Path(a.figure), Path(a.out) if a.out else None, a.styles)
+        except (ValueError, FileNotFoundError, OSError) as e:
+            print(f"無法重畫：{e}", file=sys.stderr)
+            return 1
+        print(f"已畫出 {''.join(res['drawn'])}：{res['pptx']}" + (f"（PNG {len(res['pngs'])} 張）" if res["pngs"] else ""))
+        return 0
 
     srcs = [Path(f) for f in a.file]
     missing = [str(s) for s in srcs if not s.exists()]
@@ -104,20 +120,37 @@ def main(argv=None) -> int:
         return 1
     stem = next((s.stem for s in srcs if "摘要" not in s.stem), srcs[0].stem)
     out = Path(a.out) if a.out else ROOT / "reviews" / f"{stem}-{stamp}"
-    concepts = yaml.safe_load(Path(a.concepts).read_text(encoding="utf-8")) if a.concepts else None
-    from .pipeline import run
+    backend = make_backend(a.backend, a.model, a.effort)
     try:
-        res = run(srcs, make_backend(a.backend, a.model, a.effort), out, start_year=a.start_year,
-                  page_limit=a.page_limit, pubmed=not a.no_pubmed, concepts=concepts, parallel=not a.serial)
-    except (ValueError, FileNotFoundError) as e:
+        if a.cmd == "run":
+            from .tasks import run_tasks
+            tasks = {t.strip() for t in a.do.split(",") if t.strip()}
+            from .tasks import TASKS
+            bad = sorted(tasks - set(TASKS))
+            if bad or not tasks:
+                print(f"無法執行：--do 只能是 {'、'.join(TASKS)}（收到 {a.do}）", file=sys.stderr)
+                return 1
+            summary = run_tasks(srcs, tasks, backend, out, figure_choice=a.figures, start_year=a.start_year,
+                                page_limit=a.page_limit, pubmed=not a.no_pubmed, parallel=not a.serial,
+                                use_cache=not a.no_cache)
+            res, html = summary.get("_review_result"), summary["_overview"]
+        else:
+            from .pipeline import run
+            concepts = yaml.safe_load(Path(a.concepts).read_text(encoding="utf-8")) if a.concepts else None
+            from .pipeline import prepare, review
+            an = prepare(srcs, backend, out, start_year=a.start_year, page_limit=a.page_limit,
+                         use_cache=not a.no_cache)
+            res = review(an, pubmed=not a.no_pubmed, concepts=concepts, parallel=not a.serial)
+            html = res["_paths"]["html"]
+    except (ValueError, FileNotFoundError, RuntimeError) as e:
         print(f"無法審查：{e}", file=sys.stderr)
         return 1
-    if a.log_prediction:
+    if a.log_prediction and res:
         from .predlog import append
         p = append(res, ROOT / "reviews" / "prediction_log.csv", a.log_prediction)
         print(f"預測已寫入：{p}")
     if a.open:
-        webbrowser.open(Path(res["_paths"]["html"]).resolve().as_uri())
+        webbrowser.open(Path(html).resolve().as_uri())
     return 0
 
 

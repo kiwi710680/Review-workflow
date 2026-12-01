@@ -1,10 +1,17 @@
-"""合併版流程：硬性檢查 → 結構萃取 → 新穎性 → 四位委員 → 彙整核對 → 修改建議 → 報告。"""
+"""合併版流程。
+
+prepare()：共用分析（讀檔、硬性檢查、架構對應矩陣），矩陣依檔案指紋快取，同一份計畫再跑其他功能時沿用。
+review()：新穎性 → 四位委員 → 彙整核對 → 修改建議 → 報告。
+run()：prepare＋review（舊介面）。
+"""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -12,13 +19,47 @@ from . import aggregate, hard_checks, novelty, parse, report, stages
 from .llm import proposal_blocks
 
 MIN_TEXT_CHARS = 500
+CACHE_DIR = Path(__file__).resolve().parent.parent / "reviews" / "_cache"
 
 
-def run(paths: list, backend, out_dir: Path, start_year: int | None = None, page_limit: int = 25,
-        pubmed: bool = True, concepts: dict | None = None, parallel: bool = True, log=print) -> dict:
+@dataclass
+class Analysis:
+    paths: list
+    prop: object
+    cfg: dict
+    backend: object
+    out_dir: Path
+    start_year: int | None
+    page_limit: int
+    hc: dict
+    hc_text: str
+    matrix: dict
+    matrix_text: str
+    norm_text: str
+    call: object
+    usage: list = field(default_factory=list)
+    t_start: float = 0.0
+    cached: bool = False
+    fingerprint: str = ""
+
+
+def fingerprint(paths: list[Path], backend, cfg: dict, start_year, page_limit) -> str:
+    h = hashlib.sha256()
+    for p in sorted(paths, key=lambda x: x.name):
+        h.update(p.name.encode("utf-8"))
+        h.update(p.read_bytes())
+    # 版本、模型、思考深度、起始年、頁數上限、萃取提示與 schema 任何一個改了，都不沿用舊矩陣
+    h.update(json.dumps([cfg["version"]["version"], backend.name, getattr(backend, "model", None),
+                         getattr(backend, "effort", None), start_year, page_limit, stages.EXTRACT_TASK,
+                         stages.EXTRACT_SCHEMA, stages.system_prompt(cfg)], ensure_ascii=False).encode("utf-8"))
+    return h.hexdigest()
+
+
+def prepare(paths: list, backend, out_dir: Path, start_year: int | None = None, page_limit: int = 25,
+            log=print, use_cache: bool = True) -> Analysis:
     t_start = time.time()
     cfg = stages.load_config()
-    paths = [Path(p) for p in paths]
+    paths = [Path(p) for p in dict.fromkeys(Path(p) for p in paths)]
     log(f"讀取 {'、'.join(p.name for p in paths)} …")
     prop = parse.load_many(paths)
     if len(prop.full_text.strip()) < MIN_TEXT_CHARS:
@@ -50,12 +91,48 @@ def run(paths: list, backend, out_dir: Path, start_year: int | None = None, page
         usage.append({"step": stage + (f"-{persona}" if persona else ""), "seconds": round(time.time() - t0), **u})
         return data
 
-    log("2. 結構萃取：架構對應矩陣")
-    matrix = call("extract", stages.EXTRACT_TASK, stages.EXTRACT_SCHEMA, context=hc_text)
-    for a in matrix.get("aims", []):
-        for c in a["cells"].values():
-            c["quote_verified"] = aggregate.verify_quote(c.get("quote", ""), norm_text)
-    matrix_text = matrix_summary(matrix)
+    fp = fingerprint(paths, backend, cfg, start_year, page_limit)
+    cache = CACHE_DIR / fp[:20] / "matrix.json"
+    cached = False
+    matrix = None
+    if use_cache and backend.name != "offline" and cache.exists():
+        try:
+            matrix = json.loads(cache.read_text(encoding="utf-8"))
+            cached = isinstance(matrix, dict) and "aims" in matrix
+        except (OSError, ValueError):
+            cached = False
+        if cached:
+            log("2. 架構對應矩陣：沿用先前的分析（同一份檔案、同一版本與模型；--no-cache 可重做）")
+    if not cached:
+        log("2. 結構萃取：架構對應矩陣")
+        matrix = call("extract", stages.EXTRACT_TASK, stages.EXTRACT_SCHEMA, context=hc_text)
+        for a in matrix.get("aims", []):
+            for c in a["cells"].values():
+                c["quote_verified"] = aggregate.verify_quote(c.get("quote", ""), norm_text)
+        if backend.name != "offline":
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(matrix, ensure_ascii=False), encoding="utf-8")
+    (out_dir / "analysis.json").write_text(json.dumps(
+        {"files": [p.name for p in paths], "fingerprint": fp, "bot_version": cfg["version"]["version"],
+         "backend": backend.name, "matrix_cached": cached, "hard_checks": hc, "matrix": matrix},
+        ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    return Analysis(paths=paths, prop=prop, cfg=cfg, backend=backend, out_dir=out_dir, start_year=start_year,
+                    page_limit=page_limit, hc=hc, hc_text=hc_text, matrix=matrix, matrix_text=matrix_summary(matrix),
+                    norm_text=norm_text, call=call, usage=usage, t_start=t_start, cached=cached, fingerprint=fp)
+
+
+def run(paths: list, backend, out_dir: Path, start_year: int | None = None, page_limit: int = 25,
+        pubmed: bool = True, concepts: dict | None = None, parallel: bool = True, log=print) -> dict:
+    an = prepare(paths, backend, out_dir, start_year=start_year, page_limit=page_limit, log=log)
+    return review(an, pubmed=pubmed, concepts=concepts, parallel=parallel, log=log)
+
+
+def review(an: Analysis, pubmed: bool = True, concepts: dict | None = None, parallel: bool = True,
+           log=print) -> dict:
+    paths, prop, cfg, backend, out_dir = an.paths, an.prop, an.cfg, an.backend, an.out_dir
+    start_year, page_limit, hc, hc_text = an.start_year, an.page_limit, an.hc, an.hc_text
+    matrix, matrix_text, norm_text, call, usage, t_start = (an.matrix, an.matrix_text, an.norm_text, an.call,
+                                                            an.usage, an.t_start)
 
     log("3. 新穎性檢索")
     nov_search = {"tiers": [], "records": {}, "missing_key": [], "error": "未搜尋（使用者選擇不搜尋）"}

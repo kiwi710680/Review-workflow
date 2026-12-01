@@ -26,6 +26,16 @@
 分數：細項 met／partial／unmet／na → 1／0.5／0／不計；每點 = 加權達成率 × 10；委員總分 = 非空各點平均 × 10；
 總分 = 四位平均。分歧：四位總分最高減最低 > 5 分。
 
+## v1.1：工作選單、共用分析、架構圖（branch extras-menu-figures）
+
+- `pipeline.prepare()`：讀檔＋硬性檢查＋架構對應矩陣；矩陣依「檔案內容＋版本＋模型＋起始年＋頁數上限」的指紋快取在
+  `reviews/_cache/`（離線後端不快取），每次輸出 `analysis.json`。`pipeline.review()` 接著做步驟 3–8；`run()` 為舊介面。
+- `tasks.run_tasks()`：共用一次分析，審查與架構圖同時執行，寫 `summary.json` 與 `成果總覽.html`。
+  gantt、drafts 尚未提供，選了會列入 pending 並略過。
+- `figures.py`：模型（1 次）把矩陣精簡成同事 figure.yaml 格式 → 程式規則推薦版型 → 呼叫 `extras/figure_templates.py`
+  的 draw_* 依推薦順序畫 → PowerPoint COM 轉 PNG → 每版型一份四段式 prompt。框內文字 ≤ 40 字，缺的寫 [需作者補]。
+- `extras/figure_templates.py` 的 8 pt 標籤改為 9 pt（always 清單：最小字約 9 pt）。
+
 ## 與同事腳本的差異（已修）
 
 - 分歧以「分」計（同事 render_report.py 用百分比）；全部無資料的點為空值，不會除以零。
