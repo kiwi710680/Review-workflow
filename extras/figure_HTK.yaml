@@ -1,0 +1,66 @@
+# 架構圖內容（範例改寫自 HTK 案，只示範格式）
+# 同一份內容會畫成 4 種版型，請只改文字，不用調排版
+title: HTK 心肌保護液、鈉波動與成人心臟手術後神經併發症
+main_question: HTK 相關的鈉濃度波動是否與術後神經併發症有關，且能否透過 RAS 降低？
+footnote: HTK = histidine-tryptophan-ketoglutarate；RAS = 右心房流出液清除；NHIRD = 全民健康保險研究資料庫
+
+tracks:
+  A: {name: 健保研究軌, style: solid}
+  B: {name: RCT 軌, style: dashed}
+
+# A 矩陣表格型
+matrix:
+  columns: [研究問題, 資料來源, 研究方法, 可回答的問題, 限制與備案]
+  rows:
+    - track: A
+      label: Q1 風險是否存在
+      cells: [HTK 使用者術後神經併發症是否較多？, "NHIRD 2015–2024，瓣膜手術", Target trial emulation，HTK vs Plegisol, 神經併發症的風險差與風險比, 暴露靠推定，第一年先做病歷驗證]
+    - track: A
+      label: Q2 暴露定義可信嗎
+      cells: [推定的 HTK 暴露是否正確？, 單一醫學中心病歷 200 例, 病歷比對，計算 PPV, 暴露定義的陽性預測值, PPV 不足時改用醫院層級分析]
+    - track: B
+      label: Q3 能否預防
+      cells: [RAS 能否降低鈉波動與神經併發症？, 單中心 RCT，目標 190 例, 隨機分派 RAS vs 不做 RAS, 譫妄或癲癇的風險比, 收案不足時延長收案期]
+    - track: B
+      label: Q4 機制
+      cells: [鈉波動是否伴隨腦損傷標記上升？, RCT 術中與術後血液檢體, 重複測量 S100β 與 NSE, 鈉波動與腦損傷標記的關聯, 檢體缺失以多重插補處理]
+  integration: 證據整合表 → HTK 使用流程建議
+  feedback: 若證據不足，回到 Q2 補驗證或延長 RCT 收案
+
+# B 年期泳道型（每格一句話即可）
+swimlane:
+  years: [第一年, 第二年, 第三年]
+  lanes:
+    - track: A
+      cells: [資料申請與病歷驗證, 主分析與敏感度分析, 結果與 RCT 整合]
+      links: [承接, 承接]
+    - track: B
+      cells: [IRB、註冊、開始收案, 收案過半，期中分析, 收案完成，主要結果]
+      links: [承接, 補強]
+  outputs: [暴露定義 PPV 報告, 健保研究論文 1 篇, RCT 論文 1 篇與流程建議]
+
+# C 匯流決策型
+convergence:
+  inputs:
+    - track: A
+      title: 健保研究軌
+      lines: ["NHIRD 瓣膜手術病人", HTK vs Plegisol, 回答：風險是否存在]
+    - track: B
+      title: RCT 軌
+      lines: [單中心 190 例, RAS vs 不做 RAS, 回答：能否預防]
+    - track: B
+      title: 機制分析
+      lines: [術中鈉值與 S100β、NSE, 重複測量, 回答：鈉波動與腦損傷的關聯]
+  output_title: 證據整合
+  output_lines: [HTK 使用流程建議, 是否常規執行 RAS 的依據]
+  feedback: 證據不足時回到各軌補做
+
+# D 機制路徑型
+pathway:
+  steps:
+    - {level: 介入, text: 使用 HTK 心肌保護液, measure: 手術紀錄}
+    - {level: 生理, text: 血鈉快速下降與波動, measure: 每小時血鈉、滲透壓}
+    - {level: 細胞, text: 腦細胞水腫與血腦屏障受損, measure: S100β、NSE}
+    - {level: 臨床, text: 術後譫妄與癲癇, measure: CAM-ICU、腦電圖}
+    - {level: 長期, text: 認知功能下降, measure: 3 與 6 個月 MoCA}
+  intervention: {at: 1, text: RAS 移除含 HTK 的回流液}

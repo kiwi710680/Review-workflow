@@ -1,0 +1,26 @@
+# 範例：三年期計畫（內容參考 HTK 案改寫，僅示範格式）
+title: HTK 心肌保護液、鈉波動與成人心臟手術後神經併發症
+start: "2027-08"      # 計畫第一個月（西元年-月）
+years: 3
+tasks:
+  # start / months 以「計畫第幾個月」計，第 1 個月 = start
+  - {id: A1, name: IRB 與健保資料申請, aim: 健保軌, start: 1, months: 4, prep: true, staff: [研究助理], budget: [B1]}
+  - {id: A2, name: HTK 暴露病歷驗證（200 例）, aim: 健保軌, start: 3, months: 4, staff: [研究助理, 心外醫師], budget: [B3], deliverable: 暴露定義 PPV 報告}
+  - {id: A3, name: 健保主分析（HTK vs Plegisol）, aim: 健保軌, start: 7, months: 8, staff: [統計師], budget: [B1, B2], deliverable: 1 篇論文初稿}
+  - {id: R1, name: RCT IRB 與試驗註冊, aim: RCT 軌, start: 1, months: 5, prep: true, staff: [計畫主持人], budget: [], no_budget_ok: true}
+  - {id: R2, name: RCT 收案（RAS vs 不做 RAS）, aim: RCT 軌, start: 6, months: 25, staff: [研究護理師], budget: [B4, B5], deliverable: 收案 190 例}
+  - {id: R3, name: 術後 3 與 6 個月 MoCA 追蹤, aim: RCT 軌, start: 9, months: 27, staff: [研究護理師], budget: [B4]}
+  - {id: I1, name: 兩軌結果整合與證據表, aim: 整合, start: 31, months: 6, staff: [計畫主持人, 統計師], budget: [B2], deliverable: HTK 使用流程建議 1 份}
+  - {id: P1, name: 論文撰寫與投稿, aim: 整合, start: 25, months: 12, staff: [計畫主持人], budget: [B6], deliverable: 2 篇論文}
+milestones:
+  - {name: 暴露定義驗證完成, month: 6, deliverable: PPV 報告}
+  - {name: 收案過半, month: 18}
+  - {name: 收案完成, month: 30}
+budget:
+  - {id: B1, item: 健保資料處理費, year: 1, amount: "[需填]"}
+  - {id: B2, item: 統計分析人力, year: "1-3", amount: "[需填]"}
+  - {id: B3, item: 病歷審閱人力, year: 1, amount: "[需填]"}
+  - {id: B4, item: 研究護理師, year: "1-3", amount: "[需填]"}
+  - {id: B5, item: S100β 與 NSE 檢驗耗材, year: "1-3", amount: "[需填]"}
+  - {id: B6, item: 論文發表費, year: 3, amount: "[需填]"}
+  - {id: B7, item: 國外差旅, year: 2, amount: "[需填]"}

@@ -1,0 +1,77 @@
+# 十大重點（每點 10 分），逐字對應 references/checklist_10.md（整合規格 v1 §1.3）
+# 細項判定：met 達成（全拿）、partial 部分（拿一半）、unmet 未達（0）、na 無資料可評（不計入）
+# fatal: true 即規格中的 ★ 致命缺口：未達時一定排在修改建議最前面
+points:
+  - "no": 1
+    name: 題目與創新性
+    items:
+      - {id: "1a", text: "題目吸引人，主問題一句話講得完", weight: 3}
+      - {id: "1b", text: "研究缺口明講，站在 reviewer 立場寫", weight: 3}
+      - {id: "1c", text: "與最相近研究比較並寫出差異，參考 PubMed 檢索結果", weight: 4}
+  - "no": 2
+    name: 可行性與風險因應
+    items:
+      - {id: "2a", text: "每個潛在問題都有解法", weight: 4, fatal: true}
+      - {id: "2b", text: "核心變項與樣本可取得、可直接辨識", weight: 4, fatal: true}
+      - {id: "2c", text: "合作與人力具體，規模與類別相符", weight: 2}
+  - "no": 3
+    name: 年期規劃與期程
+    items:
+      - {id: "3a", text: "先有大架構，承接或補強關係明確", weight: 3}
+      - {id: "3b", text: "第一年失敗有備案，不是骨牌", weight: 4, fatal: true}
+      - {id: "3c", text: "每年都有實質產出", weight: 3}
+  - "no": 4
+    name: 完整性與連貫性
+    items:
+      - {id: "4a", text: "章節與文字前後呼應（用架構對應矩陣判定）", weight: 4, fatal: true}
+      - {id: "4b", text: "多條研究軌匯流回同一個問題", weight: 4, fatal: true}
+      - {id: "4c", text: "Aim 以問題命名，是科學研究不是服務", weight: 2}
+  - "no": 5
+    name: 研究架構圖
+    items:
+      - {id: "5a", text: "一張圖串起整個計畫", weight: 4}
+      - {id: "5b", text: "圖與內文一致", weight: 4}
+      - {id: "5c", text: "遠看有整體感", weight: 2}
+  - "no": 6
+    name: AI 圖與色彩
+    items:
+      - {id: "6a", text: "沒有明顯 AI 感（見 never 清單）", weight: 5}
+      - {id: "6b", text: "黑白列印可讀", weight: 3}
+      - {id: "6c", text: "字級與資訊量適中", weight: 2}
+  - "no": 7
+    name: 格式與撰寫細節
+    items:
+      - {id: "7a", text: "頁數用滿，文體適中", weight: 2}
+      - {id: "7b", text: "寫出專業深度與困難度", weight: 3}
+      - {id: "7c", text: "語氣科學中立，不自滿不武斷", weight: 2}
+      - {id: "7d", text: "細節一致，含錯字、日期、追蹤修訂、近期文獻", weight: 3}
+  - "no": 8
+    name: 預期成果與影響
+    items:
+      - {id: "8a", text: "以終為始，寫出誰用、怎麼用", weight: 4}
+      - {id: "8b", text: "交付物可計數", weight: 4}
+      - {id: "8c", text: "收尾具體不誇大", weight: 2}
+  - "no": 9
+    name: 政策面考量
+    items:
+      - {id: "9a", text: "evidence 如何轉化為實際效益", weight: 6}
+      - {id: "9b", text: "參考鄰近國家作法", weight: 4}
+  - "no": 10
+    name: 經費編列
+    items:
+      - {id: "10a", text: "經費對應工作項目與甘特圖", weight: 4}
+      - {id: "10b", text: "資料庫費用不低估", weight: 4}
+      - {id: "10c", text: "人力配置合理", weight: 2}
+
+never_list: >-
+  藍紫漸層、霓虹或彩虹配色、圓角卡片牆配罐頭 icon、3D 或發光效果、人形大腦齒輪燈泡等通用插圖、
+  文字亂碼、字太小資訊太雜、只靠顏色區分意義、每個框都是空泛名詞、一張圖佔滿整頁
+
+tone_table:
+  - {bad: "首創、唯一、第一個、前所未有", good: "據我們所知，目前尚未有研究…"}
+  - {bad: "證明、證實、確立", good: "評估…、檢驗…是否相關"}
+  - {bad: "將大幅改善、徹底解決、必定", good: "可能有助於…、預期可提供…的證據"}
+  - {bad: "革命性、突破性、劃時代", good: "刪除形容詞，直接寫具體貢獻"}
+  - {bad: "觀察性設計寫「導致」「造成」「效果」", good: "與…相關、與…有關聯"}
+  - {bad: "本團隊為國內最頂尖", good: "列出具體成果，例如論文、過去計畫"}
+  - {bad: "first-ever, unprecedented, prove, definitively, groundbreaking", good: "to our knowledge, evaluate, may inform, specific contribution"}

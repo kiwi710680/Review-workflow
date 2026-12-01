@@ -1,0 +1,7 @@
+# 審查結果、預測紀錄、真實計畫不要提交
+reviews/
+outputs/
+data/
+__pycache__/
+*.pyc
+.env

@@ -1,0 +1,240 @@
+"""HTML 審查報告。章節順序依同事的 render_report.py（整合規格 v1）：總覽 → 修改建議 → 架構對應矩陣 →
+十大重點 → 四位委員 → 新穎性 → 硬性檢查 → 需作者補充；另加一致性與引用提醒、用量。
+可從 review.json 重新產生（python -m reviewer render review.json）。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from jinja2 import Environment
+
+from .backends_alt import DATA_NOTES
+
+ICON = {"ok": "✅", "partial": "⚠️", "miss": "❌"}
+ST = {"met": "達成", "partial": "部分", "unmet": "未達", "na": "無資料"}
+JUDGE = {"strong": "強項", "adequate": "尚可", "weak": "弱項", "na": "無資料"}
+VERDICT = {"red": ("🔴 已有相同研究", "bad"), "yellow": ("🟡 部分相同，需寫出差異", "warn"),
+           "green": ("🟢 未見相同（請確認不是搜太窄）", "ok"), "unknown": ("無法判斷", "info")}
+HC = {"ok": "通過", "warn": "提醒", "fail": "有問題", "info": "資訊"}
+
+TEMPLATE = r"""<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>審查報告｜{{ title }}</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#1a2130;--muted:#5c6577;--line:#dde1e8;--soft:#eef1f5;--ink:#1e3a8a;--ink-soft:#e8eefc;
+--bad:#b42318;--bad-soft:#fdecea;--warn:#8a5a00;--warn-soft:#fdf3dc;--ok:#1f7a4d;--ok-soft:#e3f4ea;
+--sans:"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;--mono:ui-monospace,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#10141b;--card:#181e28;--fg:#e6e9ef;--muted:#9aa3b3;--line:#2b3340;--soft:#1f2632;
+--ink:#a9c1ff;--ink-soft:#1c2740;--bad:#ff8a7a;--bad-soft:#3a1d1a;--warn:#f0c46a;--warn-soft:#352a14;--ok:#7fd3a6;--ok-soft:#14301f}}
+*{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 var(--sans);padding:0 16px}
+.wrap{max-width:70rem;margin:0 auto;padding:1.5rem 0 4rem;display:flex;flex-direction:column;gap:1.2rem}
+h1{font-size:1.55rem;margin:.1rem 0;line-height:1.35}h2{font-size:1.18rem;margin:0}h3{font-size:.98rem;margin:0}p{margin:0}
+a{color:var(--ink)}.muted{color:var(--muted);font-size:.85rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1.05rem 1.2rem;display:flex;flex-direction:column;gap:.75rem;min-width:0}
+.card>header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;flex-wrap:wrap}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--bg);padding:.45rem 0;display:flex;gap:.35rem;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+nav.toc a{font-size:.8rem;text-decoration:none;color:var(--muted);padding:.1rem .6rem;border-radius:999px;border:1px solid var(--line);background:var(--card)}
+.note{font-size:.85rem;padding:.45rem .8rem;border-radius:8px;background:var(--ink-soft)}.note.w{background:var(--warn-soft)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:1.2rem}@media (max-width:760px){.hero{grid-template-columns:1fr}}
+.pred{font-size:1.6rem;font-weight:800}.pred.通過{color:var(--ok)}.pred.邊緣{color:var(--warn)}.pred.不通過{color:var(--bad)}
+.big{font-size:2.4rem;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1}
+.rtot{display:flex;gap:.4rem 1rem;flex-wrap:wrap;font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.pill{display:inline-block;font-size:.74rem;padding:0 .5rem;border-radius:999px;line-height:1.75;white-space:nowrap;background:var(--soft);color:var(--muted)}
+.p-bad,.致命,.unmet,.fail,.miss{background:var(--bad-soft);color:var(--bad)}.p-warn,.重要,.partial,.warn{background:var(--warn-soft);color:var(--warn)}
+.p-ok,.小修,.met,.ok{background:var(--ok-soft);color:var(--ok)}.p-info,.na,.info{background:var(--ink-soft);color:var(--ink)}
+.rev{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:8px;padding:.75rem .9rem;display:flex;flex-direction:column;gap:.35rem}
+.rev.致命{border-left-color:var(--bad);background:var(--card)}.rev.重要{border-left-color:var(--warn);background:var(--card)}.rev.小修{background:var(--card)}
+.meta{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;font-size:.8rem;color:var(--muted)}
+blockquote{margin:0;padding:.3rem .7rem;border-left:3px solid var(--line);color:var(--muted);font-size:.86rem;background:var(--soft);border-radius:0 6px 6px 0}
+.ex{white-space:pre-wrap;background:var(--ok-soft);padding:.4rem .7rem;border-radius:6px;font-size:.9rem}
+.unv{color:var(--bad);font-weight:600}
+.list{display:flex;flex-direction:column;gap:.6rem}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(20rem,100%),1fr));gap:.7rem}
+.filters{display:flex;gap:.35rem;flex-wrap:wrap}
+.chip{font:inherit;font-size:.8rem;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:.12rem .7rem;border-radius:999px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.86rem}
+th,td{border-bottom:1px solid var(--line);padding:.4rem .55rem;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:.77rem;background:var(--soft)}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mx td{min-width:9rem}.mx td:first-child{min-width:8rem;font-weight:600}
+details{border:1px solid var(--line);border-radius:8px;padding:.5rem .8rem}summary{cursor:pointer;font-weight:600}
+.tabs{display:flex;gap:.35rem;flex-wrap:wrap}.tab{font:inherit;font-size:.85rem;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:.25rem .8rem;border-radius:8px;cursor:pointer}
+.tab[aria-selected="true"]{border-color:var(--ink);color:var(--ink);font-weight:700}
+.flag{color:var(--bad);font-size:.9rem}.gray{display:flex;gap:.5rem;flex-wrap:wrap}.gray img{max-width:220px;border:1px solid var(--line)}
+footer{font-size:.8rem;color:var(--muted)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media print{nav.toc,.filters,.tabs{display:none}.panel[hidden]{display:block!important}body{background:#fff}}
+</style></head><body><div class="wrap">
+
+<header>
+  <div class="muted">國科會計畫審查機器人 v{{ r.bot_version }}{% if r.bot_frozen %}（凍結版本）{% endif %} · {{ r.spec }} · {{ r.generated }}</div>
+  <h1>審查報告：{{ title }}</h1>
+  <div class="muted">檔案：{{ r.files|join('、') }} · 模型：{{ r.backend }}{% if r.model %}（{{ r.model }}）{% endif %} · 耗時 {{ r.elapsed_seconds // 60 }} 分 {{ r.elapsed_seconds % 60 }} 秒{% if r.start_year %} · 計畫起始 {{ r.start_year }}{% endif %}</div>
+</header>
+<nav class="toc"><a href="#ov">總覽</a><a href="#rv">修改建議</a><a href="#mx">架構矩陣</a><a href="#pt">十大重點</a><a href="#cm">四位委員</a><a href="#nv">新穎性</a><a href="#hc">硬性檢查</a><a href="#na">需作者補充</a><a href="#fl">提醒</a></nav>
+
+<div class="note w"><b>本工具未經正式驗證。</b>分數只用來排出最需要修改的地方，重點是評語與架構。只用於團隊自己的草稿；國科會規定不可將計畫書上傳 AI 工具，擔任委員時收到的他人計畫不可使用。</div>
+{% if r.backend == 'offline' %}<div class="note w"><b>離線測試模式：</b>委員評分、矩陣與建議是隨機產生的，只用來看流程；硬性檢查是真的，PubMed 沒有檢索。</div>{% endif %}
+{% if data_note %}<div class="note"><b>資料去向：</b>{{ data_note }}{% if r.novelty_search.tiers %} PubMed 檢索只送出英文關鍵字到 NCBI。{% endif %}</div>{% endif %}
+
+<section class="card" id="ov"><div class="hero">
+  <div>
+    <div class="muted">預測（demo 對照用，主持人表現未納入）</div>
+    <div class="pred {{ rev.prediction }}">{{ rev.prediction }}</div>
+    <p class="muted">{{ rev.prediction_reason }}</p>
+    <div class="muted" style="margin-top:.6rem">四位委員平均</div>
+    <div class="big">{{ panel.total if panel.total is not none else '—' }}</div>
+    <div class="rtot">{% for k, v in reviews.items() %}<span>{{ k }} {{ v.total if v.total is not none else '—' }}（{{ v.recommend }}）</span>{% endfor %}</div>
+    {% if panel.excluded %}<p class="flag">委員 {{ panel.excluded|join('、') }} 沒有可計分的細項，平均只含 {{ reviews|length - panel.excluded|length }} 位。</p>{% endif %}
+    {% if panel.divergence %}<p class="flag">意見分歧：最高與最低差 {{ panel.divergence.spread }} 分{% if panel.divergence.points %}，分歧在{% for p in panel.divergence.points %} 第 {{ p.no }} 點 {{ p.name }}（{{ p.min }}–{{ p.max }}）{% endfor %}{% endif %}。</p>{% endif %}
+  </div>
+  <div style="display:flex;flex-direction:column;gap:.6rem">
+    <div><h3>總評</h3><p>{{ rev.summary }}</p></div>
+    <div><h3>★ 致命缺口</h3>{% if panel.fatal_gaps %}<ul style="margin:.2rem 0 0;padding-left:1.1rem">{% for i in panel.fatal_gaps %}<li>{{ items[i].point }}. {{ items[i].point_name }}：{{ items[i].text }}</li>{% endfor %}</ul>{% else %}<p class="muted">沒有共識未達的致命細項。</p>{% endif %}</div>
+    <div><h3>建議保留的優點</h3><ul style="margin:.2rem 0 0;padding-left:1.1rem">{% for k in rev.keep %}<li>{{ k.text }}{% if k.page %}（第 {{ k.page }} 頁）{% endif %}</li>{% endfor %}</ul></div>
+  </div>
+</div></section>
+
+<section class="card" id="rv">
+  <header><h2>修改建議</h2><span class="muted" id="rv-count"></span></header>
+  <div class="filters"><button class="chip" data-v="all" aria-pressed="true">全部</button>{% for p in ['致命','重要','小修'] %}<button class="chip" data-v="{{ p }}" aria-pressed="false">{{ p }}（{{ rev.revisions|selectattr('priority','equalto',p)|list|length }}）</button>{% endfor %}</div>
+  <div class="list" id="rv-list">{% for x in rev.revisions %}
+    <article class="rev {{ x.priority }}" data-p="{{ x.priority }}">
+      <div class="meta"><span class="pill {{ x.priority }}">{{ x.priority }}</span><b>{{ x.item_label }}</b><span>·</span>
+        <span>{% if x.page and x.page > 0 %}第 {{ x.page }} 頁{% elif x.page == 0 and r.attachments and x.quote %}摘要{% else %}未標頁{% endif %}</span><span>·</span><span>{{ x.action }}</span><span>·</span><span>工作量 {{ x.effort }}</span>
+        {% if x.item_ids %}<span>·</span><span>{{ x.item_ids|join('、') }}</span>{% endif %}</div>
+      {% if x.quote %}<blockquote>{{ x.quote }}{% if x.quote_verified == false %} <span class="unv">（找不到原文，請核對）</span>{% endif %}</blockquote>{% endif %}
+      <p><b>問題：</b>{{ x.problem }}</p>
+      {% if x.example %}<div><b>改寫範例：</b><div class="ex">{{ x.example }}</div></div>{% endif %}
+      {% if x.linked %}<p class="muted"><b>連動修改：</b>{{ x.linked }}</p>{% endif %}
+      {% if x.priority_note %}<p class="muted">{{ x.priority_note }}</p>{% endif %}
+    </article>{% else %}<p>沒有修改建議。</p>{% endfor %}</div>
+</section>
+
+<section class="card" id="mx">
+  <header><h2>架構對應矩陣</h2><span class="muted">✅ 清楚 · ⚠️ 模糊 · ❌ 找不到</span></header>
+  {% set mq = matrix.main_question %}
+  <p><b>C0 主問題 {{ icon.get(mq.status, '') }}</b>　題目：{{ mq.title_sentence }}｜摘要：{{ mq.abstract_sentence }}｜目的：{{ mq.aim_sentence }}</p>
+  {% if mq.note %}<p class="muted">{{ mq.note }}</p>{% endif %}
+  <div class="tbl"><table class="mx"><thead><tr><th>C1 子問題／Aim</th>{% for c in cells %}<th>{{ c }} {{ cell_label[c] }}</th>{% endfor %}</tr></thead><tbody>
+  {% for a in matrix.aims %}<tr><td>{{ a.label }}{% if a.page %}<div class="muted">第 {{ a.page }} 頁</div>{% endif %}</td>
+    {% for c in cells %}{% set v = a.cells[c] %}<td>{{ icon.get(v.status, '') }} {{ v.text }}{% if v.page %} <span class="muted">（p.{{ v.page }}）</span>{% endif %}{% if v.quote_verified == false %} <span class="unv">引用找不到</span>{% endif %}</td>{% endfor %}</tr>{% else %}<tr><td colspan="8">沒有抽出子問題。</td></tr>{% endfor %}
+  </tbody></table></div>
+  <div class="grid2">
+    <div><h3>年期壓力測試</h3><p>{{ matrix.stress_test }}</p></div>
+    <div><h3>孤兒段落</h3>{% if matrix.orphans %}<ul style="margin:0;padding-left:1.1rem">{% for o in matrix.orphans %}<li>第 {{ o.page }} 頁：{{ o.note }}</li>{% endfor %}</ul>{% else %}<p class="muted">沒有。</p>{% endif %}</div>
+    <div><h3>用詞對仗 {{ icon.get(matrix.wording_parallel.status, '') }}</h3><p>{{ matrix.wording_parallel.note }}</p></div>
+    <div><h3>架構圖與內文 {{ icon.get(matrix.figure_text_check.status, '') }}</h3><p>{{ matrix.figure_text_check.note }}</p></div>
+  </div>
+</section>
+
+<section class="card" id="pt">
+  <header><h2>十大重點評分</h2><span class="muted">每點 10 分；細項達成全拿、部分拿一半、未達 0；無資料不計入</span></header>
+  <div class="tbl"><table><thead><tr><th>重點</th>{% for k in reviews %}<th>{{ k }}</th>{% endfor %}<th>平均</th></tr></thead><tbody>
+  {% for p in points %}<tr><td>{{ p.no }}. {{ p.name }}</td>{% for k, v in reviews.items() %}<td class="n">{{ v.points[p.no] if v.points[p.no] is not none else '—' }}</td>{% endfor %}<td class="n"><b>{{ panel.point_avg[p.no] if panel.point_avg[p.no] is not none else '—' }}</b></td></tr>{% endfor %}
+  <tr><td><b>總分</b></td>{% for k, v in reviews.items() %}<td class="n"><b>{{ v.total if v.total is not none else '—' }}</b></td>{% endfor %}<td class="n"><b>{{ panel.total if panel.total is not none else '—' }}</b></td></tr>
+  </tbody></table></div>
+  {% for p in points %}<details><summary>{{ p.no }}. {{ p.name }}　平均 {{ panel.point_avg[p.no] if panel.point_avg[p.no] is not none else '—' }}</summary>
+    <div class="tbl"><table><thead><tr><th>細項（權重）</th><th>共識</th>{% for k in reviews %}<th>{{ k }}</th>{% endfor %}</tr></thead><tbody>
+    {% for it in p['items'] %}{% set c = panel.consensus[it.id] %}<tr><td>{{ it.id }} {{ it.text }}（{{ it.weight }}）{% if it.fatal %} <span class="pill p-bad">★ 致命</span>{% endif %}</td>
+      <td><span class="pill {{ c.status }}">{{ st[c.status] }}</span></td>
+      {% for k, v in reviews.items() %}{% set x = v['items'][it.id] %}<td><span class="pill {{ x.status }}" title="{{ x.note }}">{{ st[x.status] }}</span>{% if x.page %} <span class="muted">p.{{ x.page }}</span>{% endif %}<div class="muted">{{ x.note }}</div></td>{% endfor %}</tr>{% endfor %}
+    </tbody></table></div></details>{% endfor %}
+</section>
+
+<section class="card" id="cm">
+  <header><h2>四位委員意見</h2></header>
+  <div class="tabs" role="tablist">{% for k, v in reviews.items() %}<button class="tab" role="tab" data-tab="{{ k }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ v.name }} · {{ v.total if v.total is not none else '—' }} · {{ v.recommend }}</button>{% endfor %}</div>
+  {% for k, v in reviews.items() %}<div class="panel" data-panel="{{ k }}" {% if not loop.first %}hidden{% endif %}>
+    <p class="muted">背景：{{ v.background }}</p>
+    <div class="grid2"><div><h3>優點</h3><ul style="margin:0;padding-left:1.1rem">{% for s in v.strengths %}<li>{{ s }}</li>{% endfor %}</ul></div>
+      <div><h3>缺點</h3><ul style="margin:0;padding-left:1.1rem">{% for s in v.weaknesses %}<li>{{ s }}</li>{% endfor %}</ul></div></div>
+    <div class="tbl"><table><thead><tr><th>重點</th><th>分數</th><th>評價</th><th>評語</th></tr></thead><tbody>
+    {% for p in points %}{% set pc = v.point_comments.get(p.no) or v.point_comments.get(p.no|string) or {} %}<tr><td>{{ p.no }}. {{ p.name }}</td><td class="n">{{ v.points[p.no] if v.points[p.no] is not none else '—' }}</td><td>{{ judge.get(pc.judgement, '—') }}</td><td>{{ pc.comment }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>{% endfor %}
+</section>
+
+<section class="card" id="nv">
+  <header><h2>新穎性檢索（PubMed）</h2><span class="pill {{ verdict[1] }}">{{ verdict[0] }}</span></header>
+  <p>{{ nov.verdict_reason }}</p>
+  {% if nov.closest %}<div class="tbl"><table><thead><tr><th>最相近研究</th><th>已引用</th><th>相同</th><th>本計畫不同</th></tr></thead><tbody>
+  {% for c in nov.closest %}<tr><td><a href="{{ c.record.url }}" target="_blank" rel="noopener">{{ c.record.title }}</a><div class="muted">{{ c.record.first_author }} {{ c.record.year }} · {{ c.record.journal }} · PMID {{ c.pmid }}</div></td>
+    <td>{{ '✅' if c.record.cited_in_proposal else '❌' }}</td><td>{{ c.same|join('、') }}</td><td>{{ c.different|join('、') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  {% if nov.missing_key_refs %}<div><h3>可能遺漏的關鍵文獻</h3><ul style="margin:0;padding-left:1.1rem">{% for m in nov.missing_key_refs %}<li><a href="{{ m.record.url }}" target="_blank" rel="noopener">{{ m.record.first_author }} {{ m.record.year }}. {{ m.record.title }}</a>：{{ m.why }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if nov.suggestion %}<div><h3>建議</h3><p>{{ nov.suggestion }}</p></div>{% endif %}
+  <details><summary>檢索式與所有結果（{{ ns.records|length }} 篇）</summary>
+    {% if ns.concepts %}<p class="muted">概念：{% for k in ['P','E','C','O','D'] %}{% if ns.concepts.get(k) %}{{ k }}＝{{ ns.concepts[k]|join('、') }}　{% endif %}{% endfor %}</p>{% endif %}
+    <div class="tbl"><table><thead><tr><th>層級</th><th>筆數</th><th>檢索式</th></tr></thead><tbody>{% for t in ns.tiers %}<tr><td>{{ t.tier }}</td><td class="n">{{ t.count if t.count is not none else '失敗' }}</td><td style="font-family:var(--mono);font-size:.75rem;word-break:break-all">{{ t.query }}</td></tr>{% endfor %}</tbody></table></div>
+    <ul style="padding-left:1.1rem">{% for p, rec in ns.records.items() %}<li><a href="{{ rec.url }}" target="_blank" rel="noopener">{{ rec.title }}</a> <span class="muted">{{ rec.first_author }} {{ rec.year }} · {{ rec.journal }}{% if rec.cited_in_proposal %} · 已引用{% endif %}</span></li>{% endfor %}</ul>
+  </details>
+  {% if ns.error %}<p class="muted">{{ ns.error }}</p>{% endif %}
+</section>
+
+<section class="card" id="hc">
+  <header><h2>自動硬性檢查</h2><span class="muted">程式判定，每次相同；可能誤判</span></header>
+  <div class="tbl"><table><thead><tr><th>結果</th><th>項目</th><th>相關重點</th><th>說明</th></tr></thead><tbody>
+  {% for i in hc['items'] %}<tr><td><span class="pill {{ i.status }}">{{ hcl[i.status] }}</span></td><td>{{ i.title }}</td><td>第 {{ i.point }} 點</td><td>{{ i.detail }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if gray %}<details><summary>灰階預覽（{{ gray|length }} 頁）</summary><div class="gray">{% for g in gray %}<img src="gray_pages/{{ g }}" alt="灰階預覽 {{ g }}">{% endfor %}</div></details>{% endif %}
+</section>
+
+<section class="card" id="na"><header><h2>需作者補充的資料</h2></header>
+  {% if rev.need_from_author %}<ul style="margin:0;padding-left:1.1rem">{% for n in rev.need_from_author %}<li>{{ n }}</li>{% endfor %}</ul>{% else %}<p class="muted">沒有。</p>{% endif %}
+</section>
+
+<section class="card" id="fl"><header><h2>一致性與引用提醒</h2></header>
+  {% set any = namespace(v=false) %}
+  {% for k, v in reviews.items() %}{% for f in v.flags %}{% set any.v = true %}<p class="flag">{{ v.name }}：{{ f }}</p>{% endfor %}{% endfor %}
+  {% if rev.uncovered_items %}{% set any.v = true %}<p class="flag">修改建議沒有涵蓋：{% for i in rev.uncovered_items %}{{ i }} {{ items[i].text }}；{% endfor %}</p>{% endif %}
+  {% for t in rev.self_tone %}{% set any.v = true %}<p class="flag">機器人自己的用詞（{{ t.where }}）出現「{{ t.word }}」：…{{ t.context }}… → {{ t.suggest }}</p>{% endfor %}
+  {% if mx_unv %}{% set any.v = true %}<p class="flag">架構矩陣有 {{ mx_unv }} 格引用的原文找不到，請人工核對。</p>{% endif %}
+  {% if not any.v %}<p>沒有發現評語與分數不一致、引用找不到或語氣問題。</p>{% endif %}
+</section>
+
+<section class="card"><header><h2>用量</h2></header><div class="tbl"><table><thead><tr><th>步驟</th><th>秒數</th><th>輸入</th><th>輸出</th></tr></thead><tbody>
+{% for u in r.usage %}<tr><td>{{ u.step }}</td><td class="n">{{ u.seconds }}</td><td class="n">{{ u.input_tokens if u.input_tokens is defined else '—' }}</td><td class="n">{{ u.output_tokens if u.output_tokens is defined else '—' }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+
+<footer>依據：整合規格 v1（十大重點、架構對應矩陣、四位委員、修改建議格式、語氣對照表；config/references）。程式：Grade agent 流程＋同事 hard_checks／pubmed_search 腳本。</footer>
+</div>
+<script>
+(function(){var items=[].slice.call(document.querySelectorAll('#rv-list .rev'));var cnt=document.getElementById('rv-count');
+function apply(v){var n=0;items.forEach(function(e){var ok=v==='all'||e.dataset.p===v;e.hidden=!ok;if(ok)n++;});cnt.textContent='顯示 '+n+' / '+items.length+' 條';}
+document.querySelectorAll('.chip').forEach(function(b){b.addEventListener('click',function(){document.querySelectorAll('.chip').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});apply(b.dataset.v);});});
+document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){document.querySelectorAll('.tab').forEach(function(x){x.setAttribute('aria-selected',x===t?'true':'false')});
+document.querySelectorAll('.panel').forEach(function(p){p.hidden=p.dataset.panel!==t.dataset.tab;});});});apply('all');})();
+</script></body></html>"""
+
+
+def render(r: dict, cfg: dict, out_dir: Path) -> str:
+    from .stages import CELL_LABEL, CELLS
+
+    points = cfg["checklist"]["points"]
+    reviews = r["reviews"]
+    for v in reviews.values():  # JSON 讀回時 key 會變字串
+        v["points"] = {int(k): s for k, s in v["points"].items()}
+        v["point_comments"] = {int(k): s for k, s in (v.get("point_comments") or {}).items()}
+    panel = r["panel"]
+    panel["point_avg"] = {int(k): s for k, s in panel["point_avg"].items()}
+    gray_dir = Path(out_dir) / "gray_pages"
+    gray = sorted(p.name for p in gray_dir.glob("*.png")) if gray_dir.exists() else []
+    mx_unv = sum(1 for a in r["matrix"].get("aims", []) for c in a["cells"].values() if c.get("quote_verified") is False)
+    title = next((f for f in r["files"] if "摘要" not in f), r["files"][0])
+    return Environment(autoescape=True).from_string(TEMPLATE).render(
+        r=r, title=title, rev=r["revision"], panel=panel, reviews=reviews, matrix=r["matrix"], nov=r["novelty"],
+        ns=r["novelty_search"], hc=r["hard_checks"], points=points, items=cfg["items"], cells=CELLS,
+        cell_label=CELL_LABEL, icon=ICON, st=ST, judge=JUDGE, hcl=HC, gray=gray, mx_unv=mx_unv,
+        verdict=VERDICT.get(r["novelty"].get("verdict"), VERDICT["unknown"]), data_note=DATA_NOTES.get(r["backend"]))
+
+
+def write(r: dict, cfg: dict, out_dir: Path) -> Path:
+    path = Path(out_dir) / "審查報告.html"
+    path.write_text(render(r, cfg, out_dir), encoding="utf-8")
+    return path
+
+
+def rerender(json_path: Path) -> Path:
+    from .stages import load_config
+
+    r = json.loads(Path(json_path).read_text(encoding="utf-8"))
+    return write(r, load_config(), Path(json_path).parent)

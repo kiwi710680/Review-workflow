@@ -1,0 +1,28 @@
+# 四位委員，逐字對應 references/reviewers_4.md（整合規格 v1 §1.4）
+reviewers:
+  - id: A
+    name: 委員 A（領域專家）
+    background: 領域專家（臨床或藥學）
+    focus_points: [1, 8, 9]
+    focus: 題目重要性、臨床意義、落地
+    question: 做完之後臨床會有什麼不同？
+  - id: B
+    name: 委員 B（方法學與統計）
+    background: 方法學與統計
+    focus_points: [2, 3, 4]
+    focus: 設計、偏差、資料能否回答問題，主張是否超出設計能支持的範圍
+    question: 這個資料真的能回答這個問題嗎？
+  - id: C
+    name: 委員 C（非本領域）
+    background: Wet lab 或非本領域
+    focus_points: [1, 5, 7]
+    focus: 跨領域可讀性、困難度、值不值這筆錢
+    question: 這不是跑一跑資料就出來了嗎？
+  - id: D
+    name: 委員 D（細節與格式）
+    background: 細節與格式（類似委員交給學生看）
+    focus_points: [6, 7, 10]
+    focus: 頁數、一致性、圖、甘特圖、經費
+    question: 這裡的日期和年期怎麼對不上？
+
+divergence_points: 5   # 四位總分最高與最低差距超過此值 -> 標記「意見分歧」
