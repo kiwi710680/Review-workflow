@@ -36,7 +36,7 @@ description: 審查國科會（NSTC）研究計畫書草稿並產出 HTML 審查
 - 甘特圖：`python -m reviewer gantt <plan.yaml>`（格式見 `extras/plan_example.yaml`）。IRB、資料申請等時長由團隊填，不要猜。
 - 架構圖：`run --do figures` 自動產生；使用者改 `figure.yaml` 後用 `python -m reviewer figures <figure.yaml>` 重畫。
   向使用者說明推薦版型與理由、[需作者補] 的框數；不要另外叫 AI 畫圖。
-- 經費估算：費率表尚未更新（`config/references/fee_table.md`），本版不做。
+- 經費估算：費率表尚未更新，本版不做。
 
 ## 原則
 

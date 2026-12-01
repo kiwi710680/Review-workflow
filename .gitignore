@@ -1,5 +1,7 @@
 # 審查結果、預測紀錄、真實計畫不要提交
 reviews/
+# 同事的整合規格原文只留本機，不上傳
+config/references/
 outputs/
 data/
 __pycache__/
