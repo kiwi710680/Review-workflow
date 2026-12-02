@@ -94,6 +94,12 @@ def run(paths: list[Path], full_text: str, page_texts: list[str], page_limit: in
                       "estimated_pages": len(page_texts), "status": "info", "sparse_pages": []}
     r["references"] = check_references(full_text, recent_from)
     r["track_changes"] = check_track_changes(page_texts)
+    for p in paths:  # DOCX：直接讀 XML 的修訂標記與註解（純文字看不到）
+        if Path(p).suffix.lower() == ".docx":
+            extra = check_docx_revisions(Path(p))
+            if extra:
+                r["track_changes"]["hits"] += extra
+                r["track_changes"]["status"] = "warn"
     r["dates"] = check_dates(page_texts, start_year)
     r["tone"] = check_tone(page_texts)
     r["years"] = check_years(full_text)
@@ -235,6 +241,28 @@ def check_track_changes(page_texts):
     return {"hits": hits, "status": "warn" if hits else "ok"}
 
 
+def check_docx_revisions(path: Path) -> list[dict]:
+    """DOCX 的追蹤修訂（w:ins、w:del）與註解（comments.xml）。page 為 None：DOCX 沒有固定頁碼。"""
+    import zipfile
+
+    hits = []
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            doc = z.read("word/document.xml").decode("utf-8", "ignore") if "word/document.xml" in names else ""
+            com = z.read("word/comments.xml").decode("utf-8", "ignore") if "word/comments.xml" in names else ""
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return hits
+    for tag, label in (("<w:ins ", "未接受的插入修訂"), ("<w:del ", "未接受的刪除修訂")):
+        c = doc.count(tag)
+        if c:
+            hits.append({"page": None, "text": label, "count": c})
+    c = com.count("<w:comment ")
+    if c:
+        hits.append({"page": None, "text": "註解", "count": c})
+    return hits
+
+
 def check_dates(page_texts, start_year):
     if not start_year:
         return {"skipped": "未提供計畫第一年的西元年"}
@@ -371,7 +399,8 @@ def summarize(r: dict) -> list[dict]:
             f"中位數 {rf['median_year']} 年。{rf['reference_values']}", 7)
     tc = r["track_changes"]
     add("track_changes", tc["status"], "追蹤修訂殘留" if tc["hits"] else "文件乾淨",
-        "；".join(f"第 {h['page']} 頁「{h['text']}」×{h['count']}" for h in tc["hits"][:8]) if tc["hits"]
+        "；".join((f"第 {h['page']} 頁" if h["page"] else "DOCX 檔內") + f"「{h['text']}」×{h['count']}"
+                 for h in tc["hits"][:8]) if tc["hits"]
         else "沒有偵測到追蹤修訂或註解殘留。", 7)
     d = r["dates"]
     if "skipped" in d:

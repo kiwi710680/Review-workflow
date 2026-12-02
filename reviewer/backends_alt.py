@@ -13,13 +13,16 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import glob
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -58,12 +61,62 @@ def flatten(system: str, content: list[dict], schema: dict, include_schema_text:
 
 
 def save_images(content: list[dict], folder: Path) -> list[str]:
+    """圖存成 figure_N.png；檔案已存在且內容相同就不重寫（固定資料夾會被同時執行的委員共用）。"""
     paths = []
     for i, b in enumerate(x for x in content if x["type"] == "image"):
         p = folder / f"figure_{i + 1}.png"
-        p.write_bytes(base64.standard_b64decode(b["source"]["data"]))
+        data = base64.standard_b64decode(b["source"]["data"])
+        with _WORKDIR_LOCK:  # 同一程式的執行緒依序寫；別的程式正在讀時內容相同，留用舊檔
+            if not (p.exists() and p.stat().st_size == len(data)):
+                tmp = p.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+                tmp.write_bytes(data)
+                try:
+                    os.replace(tmp, p)
+                except PermissionError:
+                    tmp.unlink(missing_ok=True)
         paths.append(str(p))
     return paths
+
+
+@contextlib.contextmanager
+def stable_workdir(system: str, content: list[dict]):
+    """依系統提示與圖的內容決定資料夾名稱：同一份計畫各步驟共用，不同計畫不會混用。
+    資料夾內有計畫書的圖：超過 WORKDIR_KEEP_HOURS 沒用的資料夾會在下次執行時刪除。"""
+    h = hashlib.sha256(system.encode("utf-8"))
+    for b in content:
+        if b["type"] == "image":
+            h.update(b["source"]["data"].encode("ascii"))
+    root = Path(tempfile.gettempdir()) / "nstc-review"
+    d = root / h.hexdigest()[:16]
+    _prune_workdirs(root, keep=d)
+    d.mkdir(parents=True, exist_ok=True)
+    os.utime(d)
+    sys_file = d / "system.txt"
+    with _WORKDIR_LOCK:  # 同一個程式裡同時執行的步驟（四位委員、新穎性＋架構圖）不要互相覆寫
+        if not (sys_file.exists() and sys_file.read_text(encoding="utf-8") == system):
+            tmp = d / f"system.{os.getpid()}.{threading.get_ident()}.tmp"
+            tmp.write_text(system, encoding="utf-8")
+            try:
+                os.replace(tmp, sys_file)
+            except PermissionError:  # 另一個程式正在讀：內容依雜湊相同，留用舊檔
+                tmp.unlink(missing_ok=True)
+    yield str(d)
+
+
+_WORKDIR_LOCK = threading.Lock()
+WORKDIR_KEEP_HOURS = 24
+
+
+def _prune_workdirs(root: Path, keep: Path) -> None:
+    if not root.exists():
+        return
+    cutoff = time.time() - WORKDIR_KEEP_HOURS * 3600
+    for p in root.iterdir():
+        try:
+            if p.is_dir() and p != keep and p.stat().st_mtime < cutoff:
+                shutil.rmtree(p, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def extract_json(text: str) -> dict:
@@ -166,13 +219,16 @@ class ClaudeCLIBackend:
 
     def complete_json(self, system: str, content: list[dict], schema: dict,
                       meta: dict | None = None, max_tokens: int = 0) -> tuple[dict, dict]:
-        with tempfile.TemporaryDirectory(prefix="grader_") as tmp:
+        effort = (meta or {}).get("effort") or self.effort
+        # 固定工作資料夾：同一組圖與系統提示用同一個資料夾，讓各步驟的提示前段一致、較容易命中快取
+        with stable_workdir(system, content) as tmp:
             imgs = save_images(content, Path(tmp))
             prompt = flatten("", content, schema, include_schema_text=False, image_paths=imgs)
             if imgs:
+                # 文字刻意維持 v1.1.0 原樣（G1–G4 是舊代號）：這段會送給委員，改字就改了委員的輸入。
+                # 1.1.1 試改成 5a–6c 沒有帶來好處，所以不改；要改請升版並用 compare 跟多次基準比較。
                 prompt += "\n\n請用 Read 工具打開上述圖檔來檢查架構圖（圖的檢核點 G1–G4 需要看圖）。"
             sys_file = Path(tmp) / "system.txt"
-            sys_file.write_text(system, encoding="utf-8")
             cmd = [self.exe, "-p", "--output-format", "json",
                    "--json-schema", json.dumps(schema, ensure_ascii=False),
                    "--system-prompt-file", str(sys_file),
@@ -181,8 +237,8 @@ class ClaudeCLIBackend:
                    "--no-session-persistence"]
             if self.model:
                 cmd += ["--model", self.model]
-            if self.effort:
-                cmd += ["--effort", self.effort]
+            if effort:
+                cmd += ["--effort", effort]
             env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}  # 允許在 Claude Code 裡呼叫
             t0 = time.time()
             proc = _run(cmd, prompt, cwd=tmp, env=env)
@@ -242,8 +298,9 @@ class CodexCLIBackend:
                 cmd += ["-i", p]
             if self.model:
                 cmd += ["-m", self.model]
-            if self.effort:
-                cmd += ["-c", f'model_reasoning_effort="{self.effort}"']
+            effort = (meta or {}).get("effort") or self.effort
+            if effort:
+                cmd += ["-c", f'model_reasoning_effort="{effort}"']
             cmd += ["-"]  # 提示從 stdin 讀
             t0 = time.time()
             _run(cmd, prompt, cwd=tmp)

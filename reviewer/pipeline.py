@@ -49,9 +49,11 @@ def fingerprint(paths: list[Path], backend, cfg: dict, start_year, page_limit) -
         h.update(p.name.encode("utf-8"))
         h.update(p.read_bytes())
     # 版本、模型、思考深度、起始年、頁數上限、萃取提示與 schema 任何一個改了，都不沿用舊矩陣
+    # parse.PARSE_VERSION：讀檔方式（例如補抓向量架構圖）改了，送給模型的圖就不同
     h.update(json.dumps([cfg["version"]["version"], backend.name, getattr(backend, "model", None),
                          getattr(backend, "effort", None), start_year, page_limit, stages.EXTRACT_TASK,
-                         stages.EXTRACT_SCHEMA, stages.system_prompt(cfg)], ensure_ascii=False).encode("utf-8"))
+                         stages.EXTRACT_SCHEMA, stages.system_prompt(cfg), parse.PARSE_VERSION,
+                         cfg["pipeline"]["effort"].get("extract")], ensure_ascii=False).encode("utf-8"))
     return h.hexdigest()
 
 
@@ -78,16 +80,20 @@ def prepare(paths: list, backend, out_dir: Path, start_year: int | None = None, 
 
     system = stages.system_prompt(cfg)
     shared = proposal_blocks(prop, None)
+    shared_text = proposal_blocks(prop, None, include_images=False)
+    opts = cfg["pipeline"]
     norm_text = aggregate.norm(prop.all_text)
     sentences = [s.strip() for s in re.split(r"[。！？\n]", prop.full_text) if 15 <= len(s.strip()) <= 80][:40]
     usage: list[dict] = []
 
     def call(stage: str, task: str, schema: dict, context: str = "", persona: str = "") -> dict:
         t0 = time.time()
-        content = shared + [{"type": "text", "text": (context + "\n\n" if context else "") + task}]
-        data, u = backend.complete_json(system, content, schema,
-                                        meta={"stage": stage, "persona": persona, "proposal_id": prop.path.name,
-                                              "sentences": sentences})
+        base = shared if opts["images"].get(stage, True) else shared_text  # 只在要判圖的步驟送圖
+        content = base + [{"type": "text", "text": (context + "\n\n" if context else "") + task}]
+        meta = {"stage": stage, "persona": persona, "proposal_id": prop.path.name, "sentences": sentences}
+        if opts["effort"].get(stage):
+            meta["effort"] = opts["effort"][stage]
+        data, u = backend.complete_json(system, content, schema, meta=meta)
         usage.append({"step": stage + (f"-{persona}" if persona else ""), "seconds": round(time.time() - t0), **u})
         return data
 
@@ -128,11 +134,40 @@ def run(paths: list, backend, out_dir: Path, start_year: int | None = None, page
 
 
 def review(an: Analysis, pubmed: bool = True, concepts: dict | None = None, parallel: bool = True,
-           log=print) -> dict:
+           log=print, resume: bool = False) -> dict:
     paths, prop, cfg, backend, out_dir = an.paths, an.prop, an.cfg, an.backend, an.out_dir
     start_year, page_limit, hc, hc_text = an.start_year, an.page_limit, an.hc, an.hc_text
     matrix, matrix_text, norm_text, call, usage, t_start = (an.matrix, an.matrix_text, an.norm_text, an.call,
                                                             an.usage, an.t_start)
+
+    # 斷點：每一步完成就存檔；resume=True 時沿用同一份檔案、同一設定下已完成的步驟
+    ck_dir = out_dir / "checkpoints"
+    # 斷點鍵：檔案指紋＋設定＋各步驟的提示；任何一個改了，舊斷點都不沿用
+    brief = cfg["pipeline"]["reviewer_brief_notes"]
+    ck_key = json.dumps([an.fingerprint, cfg["pipeline"], pubmed, concepts, cfg["reviewers"], cfg["items"],
+                         [stages.reviewer_task(rv, brief) for rv in cfg["reviewers"]], stages.NOVELTY_TASK,
+                         stages.REVISION_TASK, stages.REVISION_SCHEMA], ensure_ascii=False, sort_keys=True,
+                        default=str)
+    resumed: list[str] = []
+
+    def ck_load(name):
+        if not resume:
+            return None
+        try:
+            d = json.loads((ck_dir / f"{name}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if d.get("key") != ck_key:
+            return None
+        log(f"  {name}：沿用中斷前已完成的結果")
+        resumed.append(name)
+        return d["data"]
+
+    def ck_save(name, data):
+        ck_dir.mkdir(parents=True, exist_ok=True)
+        tmp = ck_dir / f"{name}.json.tmp"
+        tmp.write_text(json.dumps({"key": ck_key, "data": data}, ensure_ascii=False, default=str), encoding="utf-8")
+        tmp.replace(ck_dir / f"{name}.json")
 
     log("3. 新穎性檢索")
     nov_search = {"tiers": [], "records": {}, "missing_key": [], "error": "未搜尋（使用者選擇不搜尋）"}
@@ -142,7 +177,10 @@ def review(an: Analysis, pubmed: bool = True, concepts: dict | None = None, para
     if pubmed and backend.name == "offline" and not concepts:  # 離線模式的概念是假的，不送 NCBI
         pubmed = False
         nov_search["error"] = "離線模式不做 PubMed 檢索（可用 --concepts 手動提供概念）。"
-    if pubmed:
+    saved = ck_load("novelty")
+    if saved:
+        nov, nov_search = saved["nov"], saved["nov_search"]
+    elif pubmed:
         span = hard_checks.ref_span(prop.full_text)
         refs = prop.full_text[span[0]:span[1]] if span else prop.full_text
         nov_search = novelty.search(peco, refs, log=log)
@@ -153,6 +191,8 @@ def review(an: Analysis, pubmed: bool = True, concepts: dict | None = None, para
             nov = aggregate.novelty_check(nov, nov_search)
         else:
             nov["verdict_reason"] = nov_search.get("error") or "PubMed 沒有找到相近研究（請確認不是關鍵字太窄）。"
+    if not saved and not (pubmed and nov_search.get("error")):  # PubMed 失敗不存，續跑時會重查
+        ck_save("novelty", {"nov": nov, "nov_search": nov_search})
     nov_text = novelty_summary(nov, nov_search)
 
     log("4. 四位委員評分")
@@ -160,17 +200,26 @@ def review(an: Analysis, pubmed: bool = True, concepts: dict | None = None, para
     context = "\n\n".join([matrix_text, nov_text, hc_text])
 
     def one(rv):
+        saved_rv = ck_load(f"reviewer_{rv['id']}")
+        if saved_rv:  # JSON 會把重點編號變成字串，還原成整數
+            for k in ("points", "point_comments"):
+                saved_rv[k] = {int(n): v for n, v in (saved_rv.get(k) or {}).items()}
+            return rv["id"], saved_rv
         t0 = time.time()
         log(f"  - {rv['name']} 開始")
-        data = call("reviewer", stages.reviewer_task(rv), stages.reviewer_schema(item_ids), context, persona=rv["id"])
+        brief = cfg["pipeline"]["reviewer_brief_notes"]
+        data = call("reviewer", stages.reviewer_task(rv, brief), stages.reviewer_schema(item_ids), context,
+                    persona=rv["id"])
         got = {i["id"] for i in data.get("items", [])}
         if len(set(item_ids) - got) > len(item_ids) * 0.3:  # 漏判太多：重試一次
             log(f"  - {rv['id']} 漏判 {len(set(item_ids) - got)} 個細項，重試")
-            data = call("reviewer", stages.reviewer_task(rv) + "\n注意：items 必須包含全部細項 id："
+            data = call("reviewer", stages.reviewer_task(rv, brief) + "\n注意：items 必須包含全部細項 id："
                         + "、".join(item_ids), stages.reviewer_schema(item_ids), context, persona=rv["id"] + "-retry")
         res = aggregate.score_reviewer(data, cfg, norm_text)
         log(f"  - {rv['name']} 完成（{time.time() - t0:.0f} 秒），{res['total']} 分")
-        return rv["id"], {**res, "name": rv["name"], "background": rv["background"]}
+        out = {**res, "name": rv["name"], "background": rv["background"]}
+        ck_save(f"reviewer_{rv['id']}", out)
+        return rv["id"], out
 
     if parallel:
         with ThreadPoolExecutor(max_workers=4) as ex:
@@ -182,9 +231,12 @@ def review(an: Analysis, pubmed: bool = True, concepts: dict | None = None, para
     panel = aggregate.combine(reviews, cfg)
 
     log("6. 修改建議")
-    rev = call("revision", stages.REVISION_TASK, stages.REVISION_SCHEMA,
-               context=revision_context(reviews, panel, cfg, matrix_text, nov_text, hc_text))
-    rev = aggregate.finalize_revisions(rev, panel, cfg, norm_text)
+    rev = ck_load("revision")
+    if not rev:
+        rev = call("revision", stages.REVISION_TASK, stages.REVISION_SCHEMA,
+                   context=revision_context(reviews, panel, cfg, matrix_text, nov_text, hc_text))
+        rev = aggregate.finalize_revisions(rev, panel, cfg, norm_text)
+        ck_save("revision", rev)
 
     ver = cfg["version"]
     result = {
@@ -193,13 +245,14 @@ def review(an: Analysis, pubmed: bool = True, concepts: dict | None = None, para
         "generated": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "bot_version": ver["version"], "bot_frozen": bool(ver.get("frozen")), "spec": ver["spec"],
         "backend": backend.name, "model": getattr(backend, "model", None),
-        "start_year": start_year, "page_limit": page_limit,
+        "start_year": start_year, "page_limit": page_limit, "pipeline": cfg["pipeline"],
         "hard_checks": hc, "matrix": matrix, "novelty": nov, "novelty_search": nov_search,
         "reviews": reviews, "panel": panel, "revision": rev,
         "usage": sorted(usage, key=lambda u: (["extract", "novelty", "reviewer", "revision"].index(u["step"].split("-")[0])
                                               if u["step"].split("-")[0] in ("extract", "novelty", "reviewer", "revision")
                                               else 9, u["step"])),
         "elapsed_seconds": round(time.time() - t_start),
+        "resumed_steps": sorted(resumed),  # 續跑時沿用的步驟：秒數與 token 只算這次實際執行的
     }
     (out_dir / "review.json").write_text(json.dumps(result, ensure_ascii=False, indent=1, default=str),
                                          encoding="utf-8")

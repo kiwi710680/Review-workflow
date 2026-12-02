@@ -16,6 +16,20 @@ JUDGE = {"strong": "強項", "adequate": "尚可", "weak": "弱項", "na": "無�
 VERDICT = {"red": ("🔴 已有相同研究", "bad"), "yellow": ("🟡 部分相同，需寫出差異", "warn"),
            "green": ("🟢 未見相同（請確認不是搜太窄）", "ok"), "unknown": ("無法判斷", "info")}
 HC = {"ok": "通過", "warn": "提醒", "fail": "有問題", "info": "資訊"}
+# 連動修改總表：依修改建議的 linked 欄位，按要同步修改的部位分組（程式彙整，不呼叫模型）
+LINK_GROUPS = [("中英文摘要", ("摘要", "abstract")), ("題目與 Aim", ("題目", "計畫名稱", "aim", "子題", "目的")),
+               ("架構圖", ("架構圖", "流程圖", "研究架構", "示意圖", "figure")), ("甘特圖與時程", ("甘特", "時程", "進度", "里程碑")),
+               ("經費與人力", ("經費", "預算", "人事", "人力", "助理")),
+               ("研究方法", ("方法", "分析", "樣本", "統計", "設計")), ("預期成果", ("預期成果", "產出", "成果"))]
+
+
+def linked_groups(revisions: list[dict]) -> list[dict]:
+    groups = []
+    for name, words in LINK_GROUPS:
+        rows = [x for x in revisions if x.get("linked") and any(w in x["linked"].lower() for w in words)]
+        if rows:
+            groups.append({"name": name, "rows": rows})
+    return groups
 
 TEMPLATE = r"""<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>審查報告｜{{ title }}</title>
@@ -109,6 +123,10 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset
       {% if x.linked %}<p class="muted"><b>連動修改：</b>{{ x.linked }}</p>{% endif %}
       {% if x.priority_note %}<p class="muted">{{ x.priority_note }}</p>{% endif %}
     </article>{% else %}<p>沒有修改建議。</p>{% endfor %}</div>
+  {% if link_groups %}<details class="linked"><summary><b>連動修改總表</b>（改完上面的建議後，逐項確認這些部位也同步改了）</summary>
+  <div class="tbl"><table><thead><tr><th>要同步的部位</th><th>來自哪條建議</th><th>要同步改什麼</th></tr></thead><tbody>
+  {% for g in link_groups %}{% for x in g.rows %}<tr>{% if loop.first %}<td rowspan="{{ g.rows|length }}"><b>{{ g.name }}</b></td>{% endif %}<td><span class="pill {{ x.priority }}">{{ x.priority }}</span> {{ x.item_label }}{% if x.page and x.page > 0 %}（第 {{ x.page }} 頁）{% endif %}</td><td>{{ x.linked }}</td></tr>{% endfor %}{% endfor %}
+  </tbody></table></div></details>{% endif %}
 </section>
 
 <section class="card" id="mx">
@@ -224,7 +242,8 @@ def render(r: dict, cfg: dict, out_dir: Path) -> str:
         r=r, title=title, rev=r["revision"], panel=panel, reviews=reviews, matrix=r["matrix"], nov=r["novelty"],
         ns=r["novelty_search"], hc=r["hard_checks"], points=points, items=cfg["items"], cells=CELLS,
         cell_label=CELL_LABEL, icon=ICON, st=ST, judge=JUDGE, hcl=HC, gray=gray, mx_unv=mx_unv,
-        verdict=VERDICT.get(r["novelty"].get("verdict"), VERDICT["unknown"]), data_note=DATA_NOTES.get(r["backend"]))
+        verdict=VERDICT.get(r["novelty"].get("verdict"), VERDICT["unknown"]), data_note=DATA_NOTES.get(r["backend"]),
+        link_groups=linked_groups(r["revision"].get("revisions") or []))
 
 
 def write(r: dict, cfg: dict, out_dir: Path) -> Path:

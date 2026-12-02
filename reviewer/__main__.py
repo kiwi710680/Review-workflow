@@ -63,6 +63,8 @@ def main(argv=None) -> int:
     common.add_argument("--out", default=None)
     common.add_argument("--open", action="store_true", help="完成後打開報告")
     common.add_argument("--no-cache", action="store_true", help="不沿用先前的架構對應矩陣，重新分析")
+    common.add_argument("--resume", action="store_true",
+                        help="中斷後續跑：搭配 --out 指定上次的輸出資料夾，只補跑沒完成的步驟")
 
     r = sub.add_parser("review", parents=[common], help="只做審查報告")
     r.add_argument("--concepts", default=None, help="手動提供 PECO 概念 YAML（格式同同事 concepts_HTK.yaml）")
@@ -86,6 +88,9 @@ def main(argv=None) -> int:
     fgr.add_argument("figure")
     fgr.add_argument("--styles", default="ABCD", help="要畫的版型與順序，例如 CA")
     fgr.add_argument("--out", default=None, help="輸出 pptx 路徑，預設與 figure.yaml 同資料夾")
+    cp = sub.add_parser("compare", help="比較審查結果：前面是基準，最後一份是新版（或改稿前後兩份）")
+    cp.add_argument("results", nargs="+", help="review.json 或其資料夾，至少兩份")
+    cp.add_argument("--save", default=None, help="把比較表另存成 Markdown 檔")
 
     a = ap.parse_args(argv)
     if a.cmd == "wizard":
@@ -100,6 +105,17 @@ def main(argv=None) -> int:
     if a.cmd == "gantt":
         out = a.out or str(ROOT / "outputs" / f"gantt-{stamp}")
         return subprocess.call([sys.executable, str(ROOT / "extras" / "gantt.py"), a.plan, "--out", out])
+    if a.cmd == "compare":
+        from .compare import report as compare_report
+        try:
+            text, ok = compare_report(a.results)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"無法比較：{e}", file=sys.stderr)
+            return 1
+        print(text)
+        if a.save:
+            Path(a.save).write_text(text + "\n", encoding="utf-8")
+        return 0 if ok else 3
     if a.cmd == "figures":
         from .figures import redraw
         try:
@@ -110,6 +126,9 @@ def main(argv=None) -> int:
         print(f"已畫出 {''.join(res['drawn'])}：{res['pptx']}" + (f"（PNG {len(res['pngs'])} 張）" if res["pngs"] else ""))
         return 0
 
+    if a.resume and not a.out:
+        print("無法續跑：--resume 要搭配 --out 指定上次的輸出資料夾", file=sys.stderr)
+        return 1
     srcs = [Path(f) for f in a.file]
     missing = [str(s) for s in srcs if not s.exists()]
     if missing:
@@ -132,15 +151,16 @@ def main(argv=None) -> int:
                 return 1
             summary = run_tasks(srcs, tasks, backend, out, figure_choice=a.figures, start_year=a.start_year,
                                 page_limit=a.page_limit, pubmed=not a.no_pubmed, parallel=not a.serial,
-                                use_cache=not a.no_cache)
+                                use_cache=not a.no_cache or a.resume, resume=a.resume)
             res, html = summary.get("_review_result"), summary["_overview"]
         else:
             from .pipeline import run
             concepts = yaml.safe_load(Path(a.concepts).read_text(encoding="utf-8")) if a.concepts else None
             from .pipeline import prepare, review
             an = prepare(srcs, backend, out, start_year=a.start_year, page_limit=a.page_limit,
-                         use_cache=not a.no_cache)
-            res = review(an, pubmed=not a.no_pubmed, concepts=concepts, parallel=not a.serial)
+                         use_cache=not a.no_cache or a.resume)
+            res = review(an, pubmed=not a.no_pubmed, concepts=concepts, parallel=not a.serial,
+                         resume=a.resume)
             html = res["_paths"]["html"]
     except (ValueError, FileNotFoundError, RuntimeError) as e:
         print(f"無法審查：{e}", file=sys.stderr)

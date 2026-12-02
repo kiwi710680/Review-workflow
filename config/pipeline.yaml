@@ -1,0 +1,19 @@
+# 各步驟送給模型的內容與思考深度。
+# 改這裡會改變模型看到的內容，可能改變審查結果：改完請把 bot_version.yaml 的版本號加一，
+# 並用 python -m reviewer compare 跟改之前的結果比較（見 README「品質比對」）。
+
+# 哪些步驟附上計畫書裡的圖。結構萃取與四位委員要判架構圖（細項 5a–6c），一定要附。
+images:
+  extract: true
+  reviewer: true
+  revision: true    # 修改建議：依委員判定改寫，含架構圖的改寫範例
+  novelty: false    # 新穎性：只比對 PubMed 摘要與計畫內容，不判圖
+  figure: true      # 架構圖整理：原圖裡的用詞可能只出現在圖中，保留
+
+# 各步驟的思考深度（low／medium／high／xhigh／max）；不寫或 null＝沿用 --effort 或後端預設。
+effort:
+  novelty: null
+  figure: null
+
+# 委員每個細項的理由限制在 1–3 句、不重抄整段原文（縮短輸出）。
+reviewer_brief_notes: false

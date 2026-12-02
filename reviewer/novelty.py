@@ -15,6 +15,7 @@ import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 
 BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
 TOOL = "nstc-proposal-review"
@@ -118,13 +119,23 @@ def search(concepts: dict, references_text: str, n: int = 20, log=print) -> dict
         return {"concepts": concepts, "tiers": [], "records": {}, "missing_key": [],
                 "error": "PECO 概念不足（至少需要 E 與 O），無法組成檢索式。"}
     tiers, all_ids = [], []
-    for name, q in queries.items():
+
+    def one(item):
+        name, q = item
         try:
             count, ids = esearch(q, n)
-            tiers.append({"tier": name, "query": q, "count": count, "pmids": ids})
-            all_ids += [i for i in ids if i not in all_ids]
+            return {"tier": name, "query": q, "count": count, "pmids": ids}
         except Exception as e:
-            tiers.append({"tier": name, "query": q, "count": None, "pmids": [], "error": str(e)})
+            return {"tier": name, "query": q, "count": None, "pmids": [], "error": str(e)}
+
+    # 有 NCBI_API_KEY（每秒 10 次）才同時查 3 層；沒有金鑰（每秒 3 次）維持逐層查。結果順序不變。
+    if os.environ.get("NCBI_API_KEY"):
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            tiers = list(ex.map(one, queries.items()))
+    else:
+        tiers = [one(it) for it in queries.items()]
+    for t in tiers:
+        all_ids += [i for i in t["pmids"] if i not in all_ids]
     if all(t.get("error") for t in tiers):
         log("  PubMed 連線失敗")
         return {"concepts": concepts, "tiers": tiers, "records": {}, "missing_key": [],

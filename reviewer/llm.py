@@ -29,7 +29,8 @@ def proposal_blocks(proposal, pi_text: str | None, include_images: bool = True,
         "text": "以下是待審的計畫書全文（[第 N 頁] 為頁碼標記）：\n\n" + proposal.text_with_page_markers(),
     }]
     if include_images and proposal.figures:
-        figs = sorted(proposal.figures, key=lambda f: f.width * f.height, reverse=True)[:MAX_IMAGES]
+        # 點陣圖依面積排序在前（與 v1.1.0 相同），向量圖裁切排在後面，不會擠掉原本會送出的圖
+        figs = sorted(proposal.figures, key=lambda f: (getattr(f, "vector", False), -f.width * f.height))[:MAX_IMAGES]
         for i, fig in enumerate(figs, 1):
             where = f"第 {fig.page} 頁" if fig.page else "頁碼未知"
             blocks.append({"type": "text", "text": f"計畫書中的圖 {i}（{where}）："})
@@ -72,7 +73,7 @@ class ClaudeBackend:
             max_tokens=max_tokens,
             system=system,
             messages=[{"role": "user", "content": content}],
-            output_config={"effort": self.effort,
+            output_config={"effort": (meta or {}).get("effort") or self.effort,
                            "format": {"type": "json_schema", "schema": schema}},
         )
         msg = self._stream(kwargs)

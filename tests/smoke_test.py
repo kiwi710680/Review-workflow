@@ -303,6 +303,141 @@ with tempfile.TemporaryDirectory() as tmp:
                         "--out", str(Path(tmp) / "f.pptx")], cwd=ROOT, capture_output=True)
     check(f.returncode == 0 and (Path(tmp) / "f.pptx").exists(), "架構圖 pptx")
 
+print("8. v1.1.1 加速與品質工具")
+import fitz  # noqa: E402
+
+from reviewer import compare as cmpmod, pipeline as pl, report as rp  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    # 向量架構圖：方框＋箭頭要抓到；表格框線不能當成圖
+    d = fitz.open()
+    pg = d.new_page()
+    for i in range(6):
+        for j in range(4):
+            pg.draw_rect(fitz.Rect(60 + i * 80, 80 + j * 60, 120 + i * 80, 120 + j * 60), color=(0, 0, 0),
+                         fill=(0.9, 0.9, 1))
+            pg.draw_line(fitz.Point(120 + i * 80, 100 + j * 60), fitz.Point(140 + i * 80, 100 + j * 60))
+    pg2 = d.new_page()
+    for i in range(8):
+        for j in range(8):
+            pg2.draw_rect(fitz.Rect(60 + i * 55, 100 + j * 20, 115 + i * 55, 120 + j * 20), color=(0, 0, 0))
+            pg2.insert_text((63 + i * 55, 115 + j * 20), f"c{i}{j}", fontsize=8)
+    vp = Path(tmp) / "vec.pdf"
+    d.save(vp)
+    with fitz.open(vp) as dd:
+        check(parse.vector_figure(dd[0]) is not None, "向量架構圖（方框＋箭頭）會轉成圖片送給委員")
+        check(parse.vector_figure(dd[1]) is None, "表格框線不會被當成架構圖")
+    check(parse.vector_figure(fitz.open(SYN / "synthetic_flawed.pdf")[0]) is None, "只有點陣圖的頁面不會重複抓")
+    with fitz.open(vp) as dd:
+        dd[0].set_rotation(90)
+        check(parse.vector_figure(dd[0]) is None, "旋轉頁不抓向量圖（避免裁錯）")
+    figs = [parse.Figure(1, None, 100, 100), parse.Figure(2, None, 900, 900, vector=True),
+            parse.Figure(3, None, 300, 300)]
+    order = sorted(figs, key=lambda f: (f.vector, -f.width * f.height))
+    check([f.page for f in order] == [3, 1, 2], "送圖順序：點陣圖依面積在前，向量圖裁切在後")
+
+    # 固定工作資料夾：同時執行不會互相覆寫或當掉
+    from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+
+    from reviewer import backends_alt as ba  # noqa: E402
+    import base64, uuid  # noqa: E401,E402
+    sysprompt = "測試 " + uuid.uuid4().hex
+    blocks = [{"type": "image", "source": {"data": base64.b64encode(b"x" * 5000).decode()}}]
+
+    def use(_):
+        with ba.stable_workdir(sysprompt, blocks) as wd:
+            return ba.save_images(blocks, Path(wd))[0]
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        outs = list(ex.map(use, range(16)))
+    wd = Path(outs[0]).parent
+    check(len(set(outs)) == 1 and Path(outs[0]).read_bytes() == b"x" * 5000
+          and (wd / "system.txt").read_text(encoding="utf-8") == sysprompt
+          and not list(wd.glob("*.tmp")), "固定工作資料夾：16 個同時呼叫不當掉、內容正確、沒有殘留暫存檔")
+    import shutil  # noqa: E402
+    shutil.rmtree(wd, ignore_errors=True)
+
+    # 只在要判圖的步驟送圖、每步思考深度
+    class Rec(OfflineBackend):
+        seen: list = []
+
+        def complete_json(self, system, content, schema, meta=None, max_tokens=0):
+            Rec.seen.append((meta["stage"], sum(b["type"] == "image" for b in content), meta.get("effort")))
+            return super().complete_json(system, content, schema, meta, max_tokens)
+
+    import os  # noqa: E402
+    os.environ["NSTC_REVIEW_OPTS"] = json.dumps({"effort": {"novelty": "medium"}})
+    an = pl.prepare([SYN / "synthetic_flawed.pdf"], Rec(), Path(tmp) / "img", log=lambda *a: None)
+    an.call("novelty", stages.NOVELTY_TASK, stages.NOVELTY_SCHEMA, "x")
+    an.call("figure", "x", {"type": "object", "properties": {}, "required": []})
+    del os.environ["NSTC_REVIEW_OPTS"]
+    seen = {s: (n, e) for s, n, e in Rec.seen}
+    check(seen["extract"][0] >= 1, "結構萃取有送圖")
+    check(seen["novelty"][0] == 0 and seen["figure"][0] >= 1, "新穎性不送圖；架構圖整理照舊送圖")
+    check(seen["novelty"][1] == "medium" and seen["extract"][1] is None, "可依步驟設定思考深度（只影響該步驟）")
+    check("override" in an.cfg["pipeline"], "暫時覆寫的設定會記錄下來")
+
+    # 斷點續跑：第二次只補跑沒完成的步驟
+    out = Path(tmp) / "res"
+    pl.run([SYN / "synthetic_flawed.pdf"], OfflineBackend(), out, start_year=2027, log=lambda *a: None)
+    ck = sorted(p.name for p in (out / "checkpoints").glob("*.json"))
+    check(ck == ["novelty.json", "reviewer_A.json", "reviewer_B.json", "reviewer_C.json", "reviewer_D.json",
+                 "revision.json"], "每一步完成都存斷點")
+    (out / "checkpoints" / "revision.json").unlink()
+    Rec.seen = []
+    an2 = pl.prepare([SYN / "synthetic_flawed.pdf"], Rec(), out, start_year=2027, log=lambda *a: None)
+    an2.fingerprint = json.loads((out / "analysis.json").read_text(encoding="utf-8"))["fingerprint"]
+    an2.backend = OfflineBackend()
+    # 指紋相同、設定相同才沿用；改用 Rec 只為了記錄呼叫，fingerprint 依後端名稱，兩者都是 offline
+    pl.review(an2, log=lambda *a: None, resume=True)
+    stages_called = [s for s, _, _ in Rec.seen]
+    check(stages_called.count("reviewer") == 0 and "revision" in stages_called, "續跑只補跑沒完成的步驟（修改建議）")
+    bad = json.loads((out / "checkpoints" / "reviewer_A.json").read_text(encoding="utf-8"))
+    bad["key"] = "other"
+    (out / "checkpoints" / "reviewer_A.json").write_text(json.dumps(bad), encoding="utf-8")
+    Rec.seen = []
+    pl.review(an2, log=lambda *a: None, resume=True)
+    check([s for s, _, _ in Rec.seen].count("reviewer") == 1, "設定或檔案不同的斷點不沿用")
+    r_res = json.loads((out / "review.json").read_text(encoding="utf-8"))
+    check("reviewer_B" in r_res.get("resumed_steps", []), "續跑時沿用了哪些步驟會記在結果裡")
+
+    # PubMed 連線失敗：不存斷點，續跑會重查
+    out_f = Path(tmp) / "pubfail"
+    orig = nv.esearch
+    nv.esearch = boom
+    an3 = pl.prepare([SYN / "synthetic_flawed.pdf"], OfflineBackend(), out_f, log=lambda *a: None)
+    pl.review(an3, concepts={"P": ["adults"], "E": ["statin"], "C": [], "O": ["mortality"], "D": []},
+              log=lambda *a: None)
+    nv.esearch = orig
+    check(not (out_f / "checkpoints" / "novelty.json").exists(), "PubMed 失敗的新穎性結果不存斷點")
+
+    # 比較工具
+    r1 = json.loads((out / "review.json").read_text(encoding="utf-8"))
+    p_same = cmpmod.pair(r1, r1)
+    check(p_same["item_agree"] == 1.0 and p_same["total_diff"] == 0, "同一份結果比較：完全一致")
+    r2 = json.loads(json.dumps(r1))
+    r2["panel"]["fatal_gaps"] = []
+    rows = {x["metric"]: x for x in cmpmod.judge([r1, r1], r2)}
+    check(not rows["★ 致命缺口"]["pass"] or not r1["panel"]["fatal_gaps"], "新版漏掉基準每次都抓到的致命缺口會被標出")
+    try:
+        cmpmod.report([str(out)])
+        check(False, "只給一份結果會報錯")
+    except ValueError:
+        check(True, "只給一份結果會報錯")
+
+    # 連動修改總表
+    g = rp.linked_groups([{"linked": "同步修改中文摘要與甘特圖", "priority": "重要", "item_label": "x"},
+                          {"linked": "", "priority": "小修", "item_label": "y"}])
+    check([x["name"] for x in g] == ["中英文摘要", "甘特圖與時程"], "連動修改依部位分組")
+
+    # DOCX 追蹤修訂
+    import zipfile  # noqa: E402
+    dx = Path(tmp) / "tc.docx"
+    with zipfile.ZipFile(dx, "w") as z:
+        z.writestr("word/document.xml", '<w:document><w:ins w:id="1"/><w:del w:id="2"/><w:del w:id="3"/></w:document>')
+        z.writestr("word/comments.xml", '<w:comments><w:comment w:id="0"/></w:comments>')
+    hits = {h["text"]: h["count"] for h in hc.check_docx_revisions(dx)}
+    check(hits == {"未接受的插入修訂": 1, "未接受的刪除修訂": 2, "註解": 1}, "DOCX 未接受的修訂與註解會被抓到")
+
 print()
 if fails:
     print(f"失敗 {len(fails)} 項")

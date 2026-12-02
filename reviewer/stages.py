@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 
 import yaml
@@ -22,7 +24,36 @@ def load_config() -> dict:
     items = {it["id"]: {**it, "point": p["no"], "point_name": p["name"], "fatal": bool(it.get("fatal"))}
              for p in cl["points"] for it in p["items"]}
     return {"checklist": cl, "reviewers": rv["reviewers"], "divergence_points": rv["divergence_points"],
-            "version": ver, "items": items}
+            "version": ver, "items": items, "pipeline": load_pipeline()}
+
+
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+PIPELINE_DEFAULT = {"images": {"extract": True, "reviewer": True, "revision": True, "novelty": False, "figure": True},
+                    "effort": {}, "reviewer_brief_notes": False}
+
+
+def load_pipeline() -> dict:
+    """config/pipeline.yaml；環境變數 NSTC_REVIEW_OPTS（JSON）可暫時覆寫，只給品質比對實驗用，會記在 review.json。"""
+    p = CONFIG / "pipeline.yaml"
+    raw = yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else {}
+    raw = raw or {}
+    over = os.environ.get("NSTC_REVIEW_OPTS")
+    if over:
+        o = json.loads(over)
+        if not isinstance(o, dict):
+            raise ValueError("NSTC_REVIEW_OPTS 必須是 JSON 物件，例如 {\"effort\": {\"novelty\": \"medium\"}}")
+        for k, v in o.items():
+            raw[k] = {**(raw.get(k) or {}), **v} if isinstance(v, dict) else v
+    out = {"images": {**PIPELINE_DEFAULT["images"], **(raw.get("images") or {})},
+           "effort": {k: v for k, v in (raw.get("effort") or {}).items() if v},
+           "reviewer_brief_notes": bool(raw.get("reviewer_brief_notes", False))}
+    out["images"]["extract"] = out["images"]["reviewer"] = True  # 這兩步要判圖，不允許關掉
+    bad = {k: v for k, v in out["effort"].items() if v not in EFFORTS}
+    if bad:
+        raise ValueError(f"pipeline.yaml 的 effort 只能是 {'、'.join(EFFORTS)}（收到 {bad}）")
+    if over:
+        out["override"] = over
+    return out
 
 
 def system_prompt(cfg: dict) -> str:
@@ -167,7 +198,11 @@ def reviewer_schema(item_ids: list[str]) -> dict:
         }}
 
 
-def reviewer_task(rv: dict) -> str:
+BRIEF_NOTES = """
+篇幅：每個細項的 note 1–3 句即可；quote 只引最關鍵的一句（逐字），不要重抄整段。"""
+
+
+def reviewer_task(rv: dict, brief: bool = False) -> str:
     return f"""你的角色：{rv['name']}。背景：{rv['background']}。
 你特別注意第 {'、'.join(map(str, rv['focus_points']))} 點：{rv['focus']}。你典型會問：「{rv['question']}」
 但你仍要對十大重點的每一個細項做判定（用同一張表，只是閱讀角度不同）。
@@ -179,7 +214,8 @@ def reviewer_task(rv: dict) -> str:
    評語必須與你的細項判定一致。
 3. strengths、weaknesses：各剛好 3 個，具體、附頁碼。
 4. recommend：推薦／邊緣／不推薦。
-參考：共用的架構對應矩陣、PubMed 新穎性結果與自動硬性檢查附在下方，可能有誤判，以你讀到的計畫書為準。"""
+參考：共用的架構對應矩陣、PubMed 新穎性結果與自動硬性檢查附在下方，可能有誤判，以你讀到的計畫書為準。""" + (
+        BRIEF_NOTES if brief else "")
 
 
 # ---------------------------------------------------------------- 4. 修改建議

@@ -12,6 +12,9 @@ from PIL import Image
 
 CHARS_PER_PAGE = 1400  # DOCX 估計頁數用；中文 12pt 單行間距 A4 大約 1,200–1,600 字
 MIN_FIGURE_PIXELS = 150 * 150  # 小於這個面積的圖（icon、logo）不算圖
+PARSE_VERSION = "2"  # 2：補抓向量架構圖（PowerPoint／Illustrator 存成向量的圖，原本模型看不到）
+VECTOR_MIN_SHAPES = 40  # 與 hard_checks.check_figures 相同門檻
+VECTOR_DPI = 150
 
 
 @dataclass
@@ -20,6 +23,7 @@ class Figure:
     image: Image.Image
     width: int
     height: int
+    vector: bool = False  # 由向量圖裁切而來（送圖數量有上限時排在點陣圖之後）
 
 
 @dataclass
@@ -117,7 +121,56 @@ def _load_pdf(path: Path) -> Proposal:
                     continue
                 if img.width * img.height >= MIN_FIGURE_PIXELS:
                     figures.append(Figure(pno, img, img.width, img.height))
+            vec = vector_figure(page)
+            if vec is not None:
+                figures.append(Figure(pno, vec, vec.width, vec.height, vector=True))
     return Proposal(path, "pdf", pages, figures, page_count_estimated=False)
+
+
+def vector_figure(page) -> Image.Image | None:
+    """頁面上的向量圖（箭頭、方框、曲線）區域轉成圖片；表格框線、整頁外框、已是點陣圖的區域不算。"""
+    import fitz
+
+    if page.rotation:  # 旋轉頁的繪圖座標與裁切座標不一致，寧可不抓也不要送出裁錯的圖
+        return None
+    drawings = page.get_drawings()
+    if len(drawings) <= VECTOR_MIN_SHAPES:
+        return None
+    try:
+        tables = [fitz.Rect(t.bbox) for t in page.find_tables().tables]
+    except Exception:
+        tables = []
+    tables = [t + (-4, -4, 4, 4) for t in tables]  # 表格外框線常落在偵測範圍外一點點
+    page_area = page.rect.get_area()
+    shapes = []
+    for d in drawings:
+        r = fitz.Rect(d["rect"])
+        if r.width < 0.5 and r.height < 0.5:
+            continue
+        if r.get_area() > 0.8 * page_area:  # 整頁外框
+            continue
+        if any(t.contains(r) or (r & t).get_area() >= 0.8 * max(r.get_area(), 1e-6) for t in tables):
+            continue  # 表格框線與底色
+        shapes.append(r)
+    boxes = [r for r in shapes if r.width >= 2 and r.height >= 2]  # 細線（分隔線、底線）不算框
+    if len(shapes) <= VECTOR_MIN_SHAPES or len(boxes) < 5:
+        return None
+    region = fitz.Rect()
+    for r in shapes:
+        region |= r
+    region = (region + (-6, -6, 6, 6)) & page.rect
+    if region.width < 100 or region.height < 60:
+        return None
+    for info in page.get_images(full=True):  # 已經以點陣圖送出的區域不再重複
+        try:
+            rects = page.get_image_rects(info[0])
+        except Exception:
+            rects = []
+        if any((region & ir).get_area() >= 0.6 * region.get_area() for ir in rects):
+            return None
+    pix = page.get_pixmap(clip=region, dpi=VECTOR_DPI)
+    img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
+    return img if img.width * img.height >= MIN_FIGURE_PIXELS else None
 
 
 def _load_docx(path: Path) -> Proposal:

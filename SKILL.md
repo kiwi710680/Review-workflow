@@ -22,6 +22,8 @@ description: 審查國科會（NSTC）研究計畫書草稿並產出 HTML 審查
    - 預設模型是 `claude-cli`（Claude 訂閱）；可用 `--backend codex-cli` 等。
    - 審查約 10–20 分鐘，請用背景執行並等待完成。
    - 前瞻驗證：送件前用最終版本跑，加 `--log-prediction <計畫簡稱>`。
+   - 中途失敗（斷線、逾時）：同一行指令加 `--resume --out <上次的輸出資料夾>`，只補跑沒完成的步驟，不要整份重跑。
+   - 使用者改稿後想看進步：`python -m reviewer compare <改稿前資料夾> <改稿後資料夾>`。
 
 ## 讀報告後
 

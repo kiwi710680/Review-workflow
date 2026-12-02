@@ -29,7 +29,7 @@ PRESETS = [  # 精靈第 2 步
 
 def run_tasks(paths: list, tasks: set[str], backend, out_dir: Path, figure_choice: str = "all",
               start_year: int | None = None, page_limit: int = 25, pubmed: bool = True,
-              parallel: bool = True, log=print, use_cache: bool = True) -> dict:
+              parallel: bool = True, log=print, use_cache: bool = True, resume: bool = False) -> dict:
     tasks = set(tasks)
     unknown = sorted(tasks - set(TASKS))
     if unknown:
@@ -45,7 +45,7 @@ def run_tasks(paths: list, tasks: set[str], backend, out_dir: Path, figure_choic
     errors: dict = {}
 
     def do_review():
-        return review(an, pubmed=pubmed, parallel=parallel, log=log)
+        return review(an, pubmed=pubmed, parallel=parallel, log=log, resume=resume)
 
     def do_figures():
         return fig.make(an, an.call, out_dir / "架構圖", choice=figure_choice, log=log)
