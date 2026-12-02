@@ -78,7 +78,7 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 <main>
 
 <h1>國科會計畫審查機器人：使用指南</h1>
-<p class="sub">合併版 v1.1.1｜把團隊自己的計畫書草稿交給四位模擬委員，依十大重點審查，產出 HTML 審查報告、逐條修改建議與架構圖。</p>
+<p class="sub">合併版 v1.2.0｜把團隊自己的計畫書草稿交給四位模擬委員，依十大重點審查，產出 HTML 審查報告、逐條修改建議、架構圖、甘特圖與內容草稿。</p>
 
 <div class="note">
   <p><strong>使用前必讀</strong></p>
@@ -121,7 +121,7 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 
 <!-- menu -->
 <rect class="p" x="40" y="110" width="680" height="48" rx="6"/>
-<text x="380" y="139" text-anchor="middle"><tspan class="h">工作選單</tspan>　1 審查報告｜2 架構圖｜3 兩者（預設）｜4、5 開發中</text>
+<text x="380" y="139" text-anchor="middle"><tspan class="h">工作選單</tspan>　1 審查｜2 架構圖｜3 兩者（預設）｜4 甘特圖與經費｜5 草稿</text>
 <line class="ln" x1="380" y1="158" x2="380" y2="188" marker-end="url(#wf-arr)"/>
 
 <!-- shared analysis -->
@@ -185,31 +185,30 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 <text x="480" y="579" text-anchor="middle">PNG 預覽＋四段式 prompt</text>
 <text x="480" y="597" text-anchor="middle" class="t2">程式（PNG 需 PowerPoint）</text>
 
-<!-- in development -->
-<rect class="d" x="600" y="342" width="120" height="122" rx="6"/>
-<text x="660" y="366" text-anchor="middle" class="t2">開發中</text>
-<text x="660" y="398" text-anchor="middle">甘特圖</text>
-<text x="660" y="418" text-anchor="middle">與經費</text>
-<text x="660" y="446" text-anchor="middle">內容草稿</text>
+<!-- gantt and drafts -->
+<rect class="m" x="600" y="342" width="120" height="56" rx="6"/>
+<text x="660" y="364" text-anchor="middle">甘特圖與經費</text>
+<text x="660" y="384" text-anchor="middle" class="t2">模型 1 次＋程式</text>
+<rect class="m" x="600" y="408" width="120" height="56" rx="6"/>
+<text x="660" y="430" text-anchor="middle">內容草稿</text>
+<text x="660" y="450" text-anchor="middle" class="t2">每項 1 次＋檢查</text>
 
 <!-- to overview -->
 <line class="ln" x1="200" y1="680" x2="200" y2="718" marker-end="url(#wf-arr)"/>
 <line class="ln" x1="480" y1="608" x2="480" y2="718" marker-end="url(#wf-arr)"/>
-<line class="ln dash" x1="660" y1="464" x2="660" y2="718" marker-end="url(#wf-arr)"/>
+<line class="ln" x1="660" y1="464" x2="660" y2="718" marker-end="url(#wf-arr)"/>
 <rect class="p" x="40" y="720" width="680" height="50" rx="6"/>
 <text x="380" y="742" text-anchor="middle" class="h">成果總覽.html</text>
-<text x="380" y="760" text-anchor="middle" class="t2">一頁連到審查報告、架構圖預覽與 prompt；某項失敗時寫出原因</text>
+<text x="380" y="760" text-anchor="middle" class="t2">一頁連到審查報告、架構圖、甘特圖、草稿；某項失敗時寫出原因</text>
 
 <!-- legend -->
 <rect class="p" x="40" y="796" width="22" height="14" rx="3"/>
 <text x="70" y="808" class="t2">程式（每次結果相同）</text>
 <rect class="m" x="230" y="796" width="22" height="14" rx="3"/>
 <text x="260" y="808" class="t2">呼叫模型</text>
-<rect class="d" x="360" y="796" width="22" height="14" rx="3"/>
-<text x="390" y="808" class="t2">開發中</text>
 </svg>
 </div>
-<p class="figcap">圖 1　整體流程。審查約 7 次模型呼叫；審查報告與架構圖兩條線同時執行，共用同一份架構對應矩陣。</p>
+<p class="figcap">圖 1　整體流程。審查約 7 次模型呼叫；選到的功能同時執行，共用同一份架構對應矩陣。草稿的研究缺口、風險表、預期成果表會等同一次的審查或甘特圖完成，拿它們當依據。</p>
 <div class="table-wrap"><table>
 <tr><th>步驟</th><th>內容</th><th>誰做</th></tr>
 <tr><td>1 硬性檢查</td><td>頁數、圖、黑白、字級、近五年文獻、追蹤修訂殘留、日期、語氣用詞</td><td>程式</td></tr>
@@ -255,11 +254,13 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 <tr><td>1</td><td>審查報告</td></tr>
 <tr><td>2</td><td>架構圖</td></tr>
 <tr><td><strong>3（預設）</strong></td><td>審查報告＋架構圖</td></tr>
-<tr><td>4、5</td><td>甘特圖與經費、內容草稿（開發中，選了會先略過）</td></tr>
+<tr><td>4</td><td>甘特圖與經費：評估計畫書的時程與經費，產出可編輯甘特圖（沒附經費表就不審經費）</td></tr>
+<tr><td>5</td><td>內容草稿（Word）：計畫骨架、研究缺口段落、風險與備案表、預期成果表、中英文摘要</td></tr>
 <tr><td>6／7</td><td>全部／自選</td></tr>
 </table></div></li>
 <li>有選架構圖時，再選要產哪幾種：4 種全部（推薦排第一，預設）、只產推薦，或自選版型字母。</li>
-<li>選模型；有選審查時，再輸入計畫第一年的西元年、要不要做 PubMed 檢索、要不要記入預測紀錄。</li>
+<li>有選草稿時，再選要產哪幾份（預設全部）。</li>
+<li>選模型；有選審查或甘特圖時輸入計畫第一年的西元年；有選審查或研究缺口時問要不要做 PubMed 檢索；有選審查時問要不要記入預測紀錄。</li>
 <li>等待：審查＋架構圖約 8–10 分鐘，只產圖約 3–5 分鐘。完成後自動打開 <strong>成果總覽.html</strong>，一頁連到所有產出。</li>
 </ol>
 <p>結果都在 <code>reviews\&lt;檔名&gt;-&lt;時間&gt;\</code>。這個資料夾不會進 Git，請不要手動上傳到 GitHub。</p>
@@ -274,6 +275,8 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 <div class="table-wrap"><table>
 <tr><th>選項</th><th>說明</th></tr>
 <tr><td><code>--do review,figures</code></td><td>要做的工作，逗號分隔；只要審查填 <code>review</code>，只要架構圖填 <code>figures</code></td></tr>
+<tr><td><code>--do all</code></td><td>四項全做：<code>review</code>、<code>figures</code>、<code>gantt</code>（甘特圖與經費）、<code>drafts</code>（內容草稿）</td></tr>
+<tr><td><code>--drafts gap,risk</code></td><td>只產部分草稿：<code>skeleton</code> 骨架、<code>gap</code> 研究缺口、<code>risk</code> 風險備案、<code>outcomes</code> 預期成果、<code>abstract</code> 中英文摘要</td></tr>
 <tr><td><code>--figures all</code></td><td>架構圖：<code>all</code>（預設，推薦排第一）、<code>recommended</code>、或版型字母如 <code>AC</code></td></tr>
 <tr><td><code>--backend codex-cli</code></td><td>換模型：<code>claude-cli</code>（預設）、<code>codex-cli</code>、<code>gemini-cli</code>、<code>gemini-api</code>、<code>claude</code>（付費 API）、<code>offline</code></td></tr>
 <tr><td><code>--start-year 2027</code></td><td>計畫第一年，用來檢查成果日期是否早於計畫開始</td></tr>
@@ -290,7 +293,7 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 <tr><td><code>python -m reviewer render reviews\&lt;資料夾&gt;\review.json</code></td><td>重產報告，不重跑模型</td></tr>
 <tr><td><code>python -m reviewer compare 改稿前 改稿後</code></td><td>比較兩次結果：分數、★ 致命缺口、細項判定的變化</td></tr>
 <tr><td><code>python -m reviewer figures 架構圖\figure.yaml --styles CA</code></td><td>改完架構圖內容後重畫</td></tr>
-<tr><td><code>python -m reviewer gantt 我的計畫.yaml</code></td><td>甘特圖（格式見 <code>extras\plan_example.yaml</code>）</td></tr>
+<tr><td><code>python -m reviewer gantt 甘特與經費\填寫表.xlsx</code></td><td>改完填寫表後重產甘特圖與檢查，不呼叫模型（也接受 <code>extras\plan_example.yaml</code> 格式）</td></tr>
 </table></div>
 
 <h2 id="ai">5. 交給自己的 AI 助理執行</h2>
@@ -419,7 +422,7 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 <text x="416" y="394" text-anchor="middle" class="t2">預測紀錄</text>
 <rect class="p" x="482" y="354" width="108" height="50" rx="5"/>
 <text x="536" y="375" text-anchor="middle" class="mono">extras/</text>
-<text x="536" y="394" text-anchor="middle" class="t2">圖版型、甘特圖</text>
+<text x="536" y="394" text-anchor="middle" class="t2">圖版型、甘特圖繪製</text>
 <line class="ln" x1="355" y1="412" x2="355" y2="442" marker-end="url(#ar-arr)"/>
 
 <!-- backends -->
@@ -468,7 +471,9 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 <tr><td>新增或調整細項、權重、★ 致命</td><td><code>config\checklist10.yaml</code></td></tr>
 <tr><td>委員背景、分歧門檻</td><td><code>config\reviewers4.yaml</code></td></tr>
 <tr><td>模型提示與輸出格式</td><td><code>reviewer\stages.py</code>（快取會依提示內容自動失效；規則變了記得升版本號）</td></tr>
-<tr><td>新增一種產出（例如甘特圖）</td><td><code>reviewer\tasks.py</code> 的 <code>TASKS</code>／<code>AVAILABLE</code></td></tr>
+<tr><td>新增一種產出</td><td><code>reviewer\tasks.py</code> 的 <code>TASKS</code>、<code>jobs</code></td></tr>
+<tr><td>甘特圖與經費的檢查規則</td><td><code>reviewer\planning.py</code> 的 <code>check</code>、<code>check_budget</code></td></tr>
+<tr><td>草稿的種類、提示與事後檢查</td><td><code>reviewer\drafts.py</code> 的 <code>KINDS</code>、<code>TASKS</code>、<code>postcheck</code></td></tr>
 <tr><td>新增模型後端</td><td><code>reviewer\backends_alt.py</code>，介面是 <code>complete_json(system, content, schema, meta)</code></td></tr>
 <tr><td>哪些步驟送圖、各步驟思考深度</td><td><code>config\pipeline.yaml</code>（會改變模型看到的內容）</td></tr>
 <tr><td>改完確認沒壞</td><td><code>python tests/smoke_test.py</code></td></tr>
@@ -490,7 +495,7 @@ svg .mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
 <p>十大重點細項與權重在 <code>config\checklist10.yaml</code>，四位委員在 <code>config\reviewers4.yaml</code>，版本在 <code>config\bot_version.yaml</code>。
 送件前把 <code>frozen</code> 改成 <code>true</code>，之後不要改 <code>config\</code>；改了規則就把版本號加一。詳見 <code>使用說明.md</code>。</p>
 
-<footer>國科會計畫審查機器人（合併版）v1.1.1。規則來源：整合規格 v1（原文不公開，只留在團隊本機）。</footer>
+<footer>國科會計畫審查機器人（合併版）v1.2.0。規則來源：整合規格 v1（原文不公開，只留在團隊本機）。</footer>
 </main>
 <script>
 document.querySelectorAll('pre').forEach(function(pre){

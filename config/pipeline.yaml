@@ -9,6 +9,8 @@ images:
   revision: true    # 修改建議：依委員判定改寫，含架構圖的改寫範例
   novelty: false    # 新穎性：只比對 PubMed 摘要與計畫內容，不判圖
   figure: true      # 架構圖整理：原圖裡的用詞可能只出現在圖中，保留
+  gantt: true       # 甘特圖與經費：甘特圖、經費表常是圖片，要看圖
+  draft: false      # 內容草稿：依文字與架構對應矩陣產生，不送圖
 
 # 各步驟的思考深度（low／medium／high／xhigh／max）；不寫或 null＝沿用 --effort 或後端預設。
 effort:

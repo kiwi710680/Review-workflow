@@ -1,7 +1,8 @@
 """一個入口、一次分析、多種產出。
 
 run_tasks()：共用分析（prepare）只做一次；審查報告與架構圖同時執行；最後寫「成果總覽.html」。
-甘特圖與經費、產生內容草稿屬於下一階段，選了會提示尚未提供。
+甘特圖與經費、架構圖、審查同時執行；內容草稿也同時開始，只有「研究缺口」「風險表」「預期成果表」
+會等同一次的審查或甘特圖完成，拿它們的結果當依據（沒選就各自處理）。
 """
 from __future__ import annotations
 
@@ -12,33 +13,37 @@ from pathlib import Path
 
 from jinja2 import Environment
 
+from . import drafts as dr
 from . import figures as fig
+from . import planning
 from .pipeline import prepare, review
 
-TASKS = {"review": "審查報告", "figures": "架構圖", "gantt": "甘特圖與經費檢查", "drafts": "產生內容草稿"}
-AVAILABLE = {"review", "figures"}
+TASKS = {"review": "審查報告", "figures": "架構圖", "gantt": "甘特圖與經費", "drafts": "內容草稿"}
+ORDER = ["review", "figures", "gantt", "drafts"]
+AVAILABLE = set(TASKS)
 PRESETS = [  # 精靈第 2 步
     ("1", {"review"}, "審查報告"),
     ("2", {"figures"}, "架構圖（4 種版型＋推薦）"),
     ("3", {"review", "figures"}, "審查報告＋架構圖"),
-    ("4", {"gantt"}, "甘特圖與經費檢查（開發中）"),
-    ("5", {"drafts"}, "產生內容草稿（開發中）"),
-    ("6", {"review", "figures", "gantt", "drafts"}, "全部（目前＝審查報告＋架構圖）"),
+    ("4", {"gantt"}, "甘特圖與經費（評估計畫書的時程與經費，產出可編輯甘特圖）"),
+    ("5", {"drafts"}, "內容草稿（骨架、研究缺口、風險備案、預期成果、中英文摘要）"),
+    ("6", {"review", "figures", "gantt", "drafts"}, "全部"),
 ]
 
 
 def run_tasks(paths: list, tasks: set[str], backend, out_dir: Path, figure_choice: str = "all",
               start_year: int | None = None, page_limit: int = 25, pubmed: bool = True,
-              parallel: bool = True, log=print, use_cache: bool = True, resume: bool = False) -> dict:
+              parallel: bool = True, log=print, use_cache: bool = True, resume: bool = False,
+              draft_choice: str = "all") -> dict:
     tasks = set(tasks)
     unknown = sorted(tasks - set(TASKS))
     if unknown:
-        raise ValueError(f"不認得的功能：{'、'.join(unknown)}（可用 review、figures；gantt、drafts 開發中）")
-    figure_choice = fig.parse_choice(figure_choice) if "figures" in tasks else figure_choice
-    pending = sorted(tasks - AVAILABLE)
-    tasks &= AVAILABLE
+        raise ValueError(f"不認得的功能：{'、'.join(unknown)}（可用 {'、'.join(TASKS)}）")
     if not tasks:
-        raise ValueError("選擇的功能還在開發中：" + "、".join(TASKS[t] for t in pending))
+        raise ValueError("至少要選一項功能")
+    figure_choice = fig.parse_choice(figure_choice) if "figures" in tasks else figure_choice
+    draft_kinds = dr.parse_choice(draft_choice) if "drafts" in tasks else []
+    pending: list[str] = []
     out_dir = Path(out_dir)
     an = prepare(paths, backend, out_dir, start_year=start_year, page_limit=page_limit, log=log, use_cache=use_cache)
     results: dict = {}
@@ -50,9 +55,26 @@ def run_tasks(paths: list, tasks: set[str], backend, out_dir: Path, figure_choic
     def do_figures():
         return fig.make(an, an.call, out_dir / "架構圖", choice=figure_choice, log=log)
 
-    jobs = {"review": do_review, "figures": do_figures}
-    chosen = [t for t in ("review", "figures") if t in tasks]
-    def safe(t):  # 一項失敗不影響另一項；錯誤寫進總覽
+    def do_gantt():
+        return planning.make(an, out_dir / "甘特與經費", log=log)
+
+    futs: dict = {}
+
+    def waiter(name):  # 草稿要用同一次的審查或甘特圖結果：等它完成（沒選就沒有）
+        if name not in tasks:
+            return None
+        if name in futs:
+            return futs[name].result()
+        return results.get(name)
+
+    def do_drafts():
+        return dr.make(an, out_dir / "草稿", choice=draft_kinds, pubmed=pubmed, parallel=parallel, log=log,
+                       deps={"review": lambda: waiter("review"), "gantt": lambda: waiter("gantt")})
+
+    jobs = {"review": do_review, "figures": do_figures, "gantt": do_gantt, "drafts": do_drafts}
+    chosen = [t for t in ORDER if t in tasks]
+
+    def safe(t):  # 一項失敗不影響其他項；錯誤寫進總覽
         try:
             return jobs[t]()
         except Exception as e:
@@ -62,7 +84,8 @@ def run_tasks(paths: list, tasks: set[str], backend, out_dir: Path, figure_choic
 
     if parallel and len(chosen) > 1:
         with ThreadPoolExecutor(max_workers=len(chosen)) as ex:
-            futs = {t: ex.submit(safe, t) for t in chosen}
+            for t in chosen:  # drafts 排最後送出，前面的 future 都已建立
+                futs[t] = ex.submit(safe, t)
             for t, f in futs.items():
                 results[t] = f.result()
     else:
@@ -75,6 +98,8 @@ def run_tasks(paths: list, tasks: set[str], backend, out_dir: Path, figure_choic
                "bot_version": an.cfg["version"]["version"], "backend": backend.name,
                "model": getattr(backend, "model", None), "matrix_cached": an.cached, "tasks": chosen,
                "pending": pending, "errors": {TASKS[t]: e for t, e in errors.items()}, "figures": results.get("figures"),
+               "gantt": {k: v for k, v in (results.get("gantt") or {}).items() if k != "_full"} or None,
+               "drafts": results.get("drafts"),
                "review": _review_brief(results.get("review")),
                "elapsed_seconds": round(__import__("time").time() - an.t_start)}
     (out_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -119,6 +144,7 @@ h1{font-size:1.5rem;margin:0}h2{font-size:1.15rem;margin:0}h3{font-size:.98rem;m
 .fig.rec{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
 ul{margin:0;padding-left:1.1rem}
 .note{font-size:.85rem;padding:.45rem .8rem;border-radius:8px;background:var(--warn-soft)}
+details.fold>summary{cursor:pointer;padding:.2rem 0}details.fold.sub{margin:.2rem 0 .2rem 1rem}details.fold ul{margin:.2rem 0}
 </style></head><body><div class="wrap">
 <header><div class="muted">國科會計畫審查機器人 v{{ s.bot_version }} · {{ s.generated }} · 模型 {{ s.backend }}{% if s.model %}（{{ s.model }}）{% endif %} · 耗時 {{ s.elapsed_seconds // 60 }} 分 {{ s.elapsed_seconds % 60 }} 秒</div>
 <h1>成果總覽：{{ title }}</h1><div class="muted">檔案：{{ s.files|join('、') }}{% if s.matrix_cached %} · 架構對應矩陣沿用先前的分析{% endif %}</div></header>
@@ -145,6 +171,30 @@ ul{margin:0;padding-left:1.1rem}
   {% for n in f.notes or [] %}<p class="muted">{{ n }}</p>{% endfor %}
   {% if f.skipped %}<p class="muted">沒有產出：{% for k, why in f.skipped.items() %}{{ k }}（{{ why }}）{% endfor %}</p>{% endif %}
   <p class="muted">改字：直接編輯 pptx；或改 figure.yaml 後執行 <code>python -m reviewer figures 架構圖\figure.yaml</code> 重畫。</p>
+</section>{% endif %}
+
+{% if s.gantt %}{% set g = s.gantt %}<section class="card"><div class="row"><h2>甘特圖與經費</h2>
+  <a href="{{ g.dir }}/填寫表.xlsx">填寫表.xlsx（可改）</a>{% if g.files.xlsx %}<a href="{{ g.dir }}/gantt.xlsx">gantt.xlsx</a>{% endif %}
+  <a href="{{ g.dir }}/工作項目段落.docx">工作項目段落.docx</a><a href="{{ g.dir }}/檢查結果.md">檢查結果.md</a></div>
+  <div class="row"><span class="pill {{ 'ok' if g.has_gantt else 'warn' }}">計畫書{{ '有' if g.has_gantt else '沒有' }}甘特圖{% if g.gantt_pages %}（第 {{ g.gantt_pages|join('、') }} 頁）{% endif %}</span>
+    <span class="pill {{ '' if g.budget_attached else 'warn' }}">經費表{{ '有附' if g.budget_attached else '沒附，不審經費' }}</span>
+    <span class="pill">{{ g.n_tasks }} 項工作已排時程{% if g.n_unscheduled %}、{{ g.n_unscheduled }} 項沒寫時程{% endif %}</span>
+    <span class="pill {{ 'bad' if g.n_warn else 'ok' }}">{{ g.n_warn }} 個要改的地方</span></div>
+  {% for n in g.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  {% if g.files.png %}<a href="{{ g.dir }}/gantt.png"><img src="{{ g.dir }}/gantt.png" alt="甘特圖預覽" style="width:100%;border:1px solid var(--line);background:#fff"></a>{% endif %}
+  {% set warns = g.findings|selectattr('level','equalto','warn')|list %}{% set infos = g.findings|selectattr('level','equalto','info')|list %}
+  {% if warns %}<details class="fold"><summary><b>要改 {{ warns|length }} 項</b><span class="muted">：{% for grp in warns|groupby('area') %}{{ grp.grouper }} {{ grp.list|length }}{% if not loop.last %}、{% endif %}{% endfor %}（點開看）</span></summary>
+    {% for grp in warns|groupby('area') %}<details class="fold sub"{% if warns|length <= 6 %} open{% endif %}><summary>{{ grp.grouper }}（{{ grp.list|length }}）</summary><ul>{% for f in grp.list %}<li>{{ f.text }}{% if f.page %}（第 {{ f.page }} 頁）{% endif %}</li>{% endfor %}</ul></details>{% endfor %}
+  </details>{% endif %}
+  {% if infos %}<details><summary class="muted">提醒 {{ infos|length }} 項</summary><ul>{% for f in infos %}<li>［{{ f.area }}］{{ f.text }}</li>{% endfor %}</ul></details>{% endif %}
+  <p class="muted">改填寫表後重跑（不呼叫模型）：<code>python -m reviewer gantt {{ g.dir }}\填寫表.xlsx</code>。時長沒寫的工作不會畫進甘特圖。</p>
+</section>{% endif %}
+
+{% if s.drafts %}{% set d = s.drafts %}<section class="card"><div class="row"><h2>內容草稿</h2><span class="muted">Word 檔，紅字 [需作者補…] 是要補的資料；請逐句核對後再用</span></div>
+  <ul>{% for it in d["items"] %}<li><a href="{{ d.dir }}/{{ it.file }}">{{ it.name }}</a>{% if it.need_author %}　<span class="pill warn">{{ it.need_author }} 處需作者補</span>{% endif %}
+    {% for b in it.basis %}<div class="muted">{{ b }}</div>{% endfor %}
+    {% for w in it.warnings %}<div class="muted">⚠️ {{ w }}</div>{% endfor %}</li>{% endfor %}</ul>
+  {% for k, e in (d.errors or {}).items() %}<p class="note">{{ k }}失敗：{{ e }}</p>{% endfor %}
 </section>{% endif %}
 </div></body></html>"""
 

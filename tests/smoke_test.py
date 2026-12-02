@@ -192,18 +192,13 @@ with tempfile.TemporaryDirectory() as tmp:
           "依推薦順序畫出有內容的版型（推薦在第 1 頁）")
     pr = fg.prompt_for("A", yd, cfg["checklist"]["never_list"])
     check(all(h in pr for h in ["## 美學", "## 參考", "## 意圖", "## 護欄"]), "四段式 prompt 四段齊全")
-    s = tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"review", "figures", "gantt"}, OfflineBackend(),
+    s = tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"review", "figures"}, OfflineBackend(),
                      Path(tmp) / "run", log=lambda *a: None)
     ov = Path(s["_overview"]).read_text(encoding="utf-8")
-    check(s["tasks"] == ["review", "figures"] and s["pending"] == ["gantt"], "選了開發中的功能會略過並註明")
+    check(s["tasks"] == ["review", "figures"] and not s["pending"], "只執行選擇的功能")
     check("審查報告.html" in ov and "architecture.pptx" in ov and "{{" not in ov, "成果總覽連到審查報告與架構圖")
     check((Path(tmp) / "run" / "架構圖" / "figure.yaml").exists() and (Path(tmp) / "run" / "analysis.json").exists(),
           "產出 figure.yaml 與 analysis.json")
-    try:
-        tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"drafts"}, OfflineBackend(), Path(tmp) / "r2", log=lambda *a: None)
-        check(False, "只選開發中功能應提示")
-    except ValueError:
-        check(True, "只選開發中功能會提示，不執行")
 
 print("6b. 架構圖：驗收提出的邊界情況")
 typical = {"tracks": [{"key": "A", "name": "健保"}, {"key": "B", "name": "RCT"}], "data_sources": ["健保", "RCT"],
@@ -289,8 +284,10 @@ def _all_required(sch):  # 嚴格 schema（Codex --output-schema）要求每個�
     if sch.get("type") == "array":
         return _all_required(sch["items"])
     return True
+from reviewer import drafts as dr, planning as pn  # noqa: E402
 check(all(_all_required(s) for s in [fg.FIGURE_SCHEMA, stages.EXTRACT_SCHEMA, stages.NOVELTY_SCHEMA,
-                                     stages.REVISION_SCHEMA, stages.reviewer_schema(["1a"])]),
+                                     stages.REVISION_SCHEMA, stages.reviewer_schema(["1a"]), pn.GANTT_SCHEMA,
+                                     *dr.SCHEMAS.values()]),
       "所有 schema 的屬性都列在 required（嚴格模式可用）")
 
 print("7. 額外功能（同事腳本）")
@@ -298,7 +295,9 @@ import subprocess  # noqa: E402
 with tempfile.TemporaryDirectory() as tmp:
     g = subprocess.run([sys.executable, "-m", "reviewer", "gantt", str(ROOT / "extras" / "plan_example.yaml"),
                         "--out", str(Path(tmp) / "g")], cwd=ROOT, capture_output=True)
-    check(g.returncode == 0 and (Path(tmp) / "g" / "gantt.xlsx").exists(), "甘特圖 xlsx")
+    check(g.returncode == 0 and all((Path(tmp) / "g" / n).exists() for n in
+                                     ["gantt.xlsx", "gantt.png", "工作項目段落.docx", "檢查結果.md"]),
+          "同事格式 plan.yaml → 甘特圖 xlsx、png、工作項目段落、檢查結果")
     f = subprocess.run([sys.executable, "-m", "reviewer", "figures", str(ROOT / "extras" / "figure_HTK.yaml"),
                         "--out", str(Path(tmp) / "f.pptx")], cwd=ROOT, capture_output=True)
     check(f.returncode == 0 and (Path(tmp) / "f.pptx").exists(), "架構圖 pptx")
@@ -437,6 +436,131 @@ with tempfile.TemporaryDirectory() as tmp:
         z.writestr("word/comments.xml", '<w:comments><w:comment w:id="0"/></w:comments>')
     hits = {h["text"]: h["count"] for h in hc.check_docx_revisions(dx)}
     check(hits == {"未接受的插入修訂": 1, "未接受的刪除修訂": 2, "註解": 1}, "DOCX 未接受的修訂與註解會被抓到")
+
+print("9. 甘特圖與經費、內容草稿")
+with tempfile.TemporaryDirectory() as tmp:
+    base = {"start_month": "", "years": 3, "has_gantt": False, "gantt_pages": [], "milestones": [], "text_timeline": [],
+            "tasks": [{"id": "A1", "name": "IRB 與健保資料申請", "aim": "Aim 1", "start": 1, "months": 4, "prep": True,
+                       "staff": ["研究助理"], "budget": [], "deliverable": "", "source": "內文", "page": 3, "quote": ""},
+                      {"id": "A2", "name": "健保主分析", "aim": "Aim 1", "start": 5, "months": 20, "prep": False,
+                       "staff": ["統計師"], "budget": [], "deliverable": "論文 1 篇", "source": "內文", "page": 4,
+                       "quote": ""},
+                      {"id": "A3", "name": "病歷審閱", "aim": "Aim 2", "start": 0, "months": 0, "prep": False,
+                       "staff": [], "budget": [], "deliverable": "", "source": "內文", "page": 5, "quote": ""}],
+            "budget": {"attached": False, "pages": [], "items": [], "staff": []},
+            "data_sources": [{"name": "健保資料庫", "kind": "健保資料庫", "budget_ids": [], "page": 2, "quote": ""}],
+            "intl_collab": {"present": False, "note": "", "page": 0}}
+    plan = pn.to_plan(base, "測試", start_year=2027)
+    check(plan["start"] == "2027-08" and plan["notes"], "沒寫起始年月：用起始年的 8 月並註明是假設")
+    check([t["id"] for t in plan["unscheduled"]] == ["A3"], "沒寫時程的工作不畫進甘特圖，另列")
+    F = pn.check(plan)
+    txt = " ".join(f["text"] for f in F)
+    check("沒有甘特圖" in txt and "A3" in txt and "不審經費" in txt and "找不到對應的經費" not in txt,
+          "沒附經費：不審經費、不要求每項工作對應經費；沒有甘特圖會標出")
+    check("第三年沒有可驗收的產出" in txt and "第一年沒有可驗收的產出" in txt, "某年沒有產出會標出")
+    withb = {**base, "budget": {"attached": True, "pages": [9], "items": [
+        {"id": "B1", "item": "國外差旅費", "category": "國外差旅費", "year": "2", "amount": "80,000", "page": 9, "quote": ""},
+        {"id": "B2", "item": "健保資料處理費", "category": "業務費", "year": "1", "amount": "", "page": 9, "quote": ""}],
+        "staff": [{"role": "研究助理", "months_per_year": 12, "page": 9, "quote": ""}]}}
+    withb["tasks"] = [dict(x) for x in base["tasks"]]
+    withb["tasks"][1]["budget"] = ["B2"]
+    F2 = pn.check(pn.to_plan(withb, "測試"))
+    t2 = " ".join(f["text"] for f in F2)
+    check("健保資料庫" in t2 and "國外差旅" in t2 and "人月" in t2 and "B1" in t2,
+          "有附經費：資料庫沒編費用、出國沒有國際合作、人月多於工作量、經費找不到工作都會標出")
+    # 填寫表來回
+    plan2 = pn.to_plan(withb, "測試")
+    pn.write_form(plan2, Path(tmp) / "f.xlsx")
+    back = pn.read_form(Path(tmp) / "f.xlsx")
+    p3 = pn.to_plan(back["data"], back["title"])
+    check(len(p3["tasks"]) == 2 and len(p3["unscheduled"]) == 1 and p3["budget_attached"] and
+          p3["staff"][0]["months_per_year"] == 12 and p3["start"] == plan2["start"], "填寫表寫出再讀回，內容不變")
+    r = pn.from_file(Path(tmp) / "f.xlsx")
+    check((Path(tmp) / "gantt.png").exists() and (Path(tmp) / "工作項目段落.docx").exists(), "改填寫表重跑：不呼叫模型重產")
+    # 草稿事後檢查
+    class _P:
+        page_count = 10
+    class _An:
+        prop = _P()
+        norm_text = ""
+    gap = {"paragraphs": [{"part": "已知", "text": "已有研究（PMID 99999999）", "pmids": ["111", "99999999"],
+                           "pages": [3]}], "missing_refs": [{"pmid": "222", "why": ""}], "caution": ""}
+    w = dr.postcheck("gap", gap, _An(), {"111": {}})
+    check(gap["paragraphs"][0]["pmids"] == ["111"] and not gap["missing_refs"] and "99999999" in w[0],
+          "研究缺口：檢索沒找到的 PMID 會刪除並警告")
+    w2 = dr.postcheck("abstract", {"zh": "本研究為首創，將徹底解決問題", "en": "", "overview": "", "keywords_zh": [],
+                                   "keywords_en": [], "consistency_note": "", "pages": [12]}, _An(), {})
+    check(any("語氣" in x for x in w2) and any("超出" in x for x in w2), "草稿的自誇用詞與超出範圍的頁碼會警告")
+    check(dr.parse_choice("gap,風險與備案表") == ["gap", "risk"] and dr.parse_choice("all") == dr.ORDER, "草稿選擇")
+    # 驗收提出的邊界情況
+    sk = {"title_options": [], "sections": [{"level": 1, "heading": "樣本數［需作者補：N］", "aim": "", "note": "", "page": 0}],
+          "parallel_note": "[AUTHOR TO ADD: sample size]"}
+    dr.postcheck("skeleton", sk, _An(), {})
+    check(dr._need_count(sk) == 2 and sk["parallel_note"] == "[需作者補：sample size]", "全形與英文的待補標記統一成 [需作者補：…]")
+    rk = {"aims": [{"aim": "A", "risks": [{"risk": "見 PMID 87654321", "likelihood": "中", "impact": "中", "early_sign": "",
+                                         "mitigation": "", "fallback": "", "page": 0, "quote": ""}]}],
+          "year1_failure": {"scenario": "", "still_deliverable": "", "plan_b": ""}}
+    w3 = dr.postcheck("risk", rk, _An(), {})
+    check("87654321" not in rk["aims"][0]["risks"][0]["risk"] and any("87654321" in x for x in w3),
+          "非研究缺口的草稿寫了 PMID：刪除並警告")
+    from datetime import datetime as _dt
+    check([pn.parse_start(x) for x in ["2027-08", "2027/8", "2027-08-01", "2027年8月", "116-08", _dt(2028, 2, 1), "abc", ""]]
+          == ["2027-08", "2027-08", "2027-08", "2027-08", "2027-08", "2028-02", "", ""], "起始年月的各種寫法（含 Excel 日期、民國年）")
+    check(pn._same_role("研究助理", "專任研究助理") and not pn._same_role("研究員", "博士後研究員"), "人力類別比對不靠部分字串")
+    ed = {**withb, "years": 3, "intl_collab": {"present": False, "note": "", "page": 0},
+          "tasks": [dict(x) for x in withb["tasks"]] + [
+              {"id": "C1", "name": "參加國際研討會發表成果", "aim": "", "start": 30, "months": 6, "prep": False, "staff": ["統計師"],
+               "budget": ["B1"], "deliverable": "", "source": "內文", "page": 6, "quote": ""}],
+          "budget": {"attached": True, "pages": [], "items": withb["budget"]["items"] + [
+              {"id": "B3", "item": "管理費", "category": "管理費", "year": "1-3", "amount": "", "page": 9, "quote": ""},
+              {"id": "B4", "item": "國際期刊論文發表費", "category": "業務費", "year": "3", "amount": "", "page": 9, "quote": ""}],
+              "staff": [{"role": "統計師", "months_per_year": 24, "page": 9, "quote": ""}]},
+          "data_sources": [{"name": "政府開放資料", "kind": "公開資料", "budget_ids": [], "page": 2, "quote": ""}],
+          "milestones": [{"name": "期末", "month": 50, "deliverable": "", "page": 0, "quote": ""}]}
+    ed["tasks"][2]["staff"] = ["統計師"]
+    for x in ed["tasks"]:
+        x["staff"] = x["staff"] or ["統計師"]
+    F3 = pn.check(pn.to_plan(ed, "測試"))
+    t3 = " ".join(f["text"] for f in F3 if f["level"] == "warn")
+    check("國外差旅" not in t3 and "B3" not in t3 and "政府開放資料" not in t3 and "人月" not in t3,
+          "出國對應國際研討會、管理費、公開資料、多人合計的人月：不誤報")
+    check("超出計畫期程" in t3 and "B4" in t3, "里程碑超出期程會標出；論文發表費沒有對應工作仍會標出")
+    yr = {**base, "tasks": [{**base["tasks"][1], "start": 13, "months": 12, "precision": "年度", "staff": []}]}
+    F4 = pn.check(pn.to_plan(yr, "測試"))
+    t4 = [f["text"] for f in F4 if f["area"] in ("甘特圖", "人力")]
+    check(any("只寫到「第幾年」" in x for x in t4) and sum("負責人力" in x or "由誰負責" in x for x in t4) == 1,
+          "只寫到年度會標出；全部沒寫人力只提醒一次")
+    p6 = pn.to_plan({**base, "years": 7}, "測試")
+    check(p6["years"] == 5 and any("7 年" in n for n in p6["notes"]), "超過 5 年：只畫 5 年並註明")
+    fl = pn.to_plan({**withb, "tasks": [{**withb["tasks"][1], "months": 4.5}],
+                     "budget": {**withb["budget"], "staff": [{"role": "研究助理", "months_per_year": 4.5, "page": 9, "quote": ""}]}}, "測試")
+    pn.write_form(fl, Path(tmp) / "fl.xlsx")
+    bk = pn.read_form(Path(tmp) / "fl.xlsx")
+    fl2 = pn.to_plan(bk["data"], bk["title"])
+    check(fl2["staff"][0]["months_per_year"] == 4.5 and fl2["intl_collab"]["present"] is False and not fl2["has_gantt"],
+          "填寫表來回：人月小數、國際合作、有無甘特圖都保留")
+    ry = pn.from_file(ROOT / "extras" / "plan_example.yaml", Path(tmp) / "yrt")
+    rx = pn.from_file(Path(tmp) / "yrt" / "填寫表.xlsx")
+    check([f["text"] for f in ry["findings"] if f["level"] == "warn"] == [f["text"] for f in rx["findings"] if f["level"] == "warn"],
+          "plan.yaml 與它產生的填寫表重跑，檢查結果相同（不需經費的工作不會變成警告）")
+    from reviewer import docx_out as dxo
+    _doc = dxo.new("t"); dxo.small(_doc, "註 [需作者補：X] 尾")
+    check([str(r.font.color.rgb) for r in _doc.paragraphs[-1].runs if "需作者補" in r.text] == ["B42318"],
+          "灰色註解裡的 [需作者補…] 也標紅")
+    # 全部功能端到端（離線）
+    s = tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"review", "figures", "gantt", "drafts"}, OfflineBackend(),
+                     Path(tmp) / "all", log=lambda *a: None)
+    ov = Path(s["_overview"]).read_text(encoding="utf-8")
+    dd = Path(tmp) / "all" / "草稿"
+    check(s["tasks"] == ["review", "figures", "gantt", "drafts"] and not s["errors"], "四項功能一起執行，沒有失敗")
+    check(all((dd / f"{v}.docx").exists() for v in dr.KINDS.values()), "五份草稿 Word 檔都產出")
+    check((Path(tmp) / "all" / "甘特與經費" / "填寫表.xlsx").exists() and "甘特圖與經費" in ov and "內容草稿" in ov
+          and "{{" not in ov, "成果總覽有甘特圖與草稿區塊")
+    js = json.loads((Path(tmp) / "all" / "summary.json").read_text(encoding="utf-8"))
+    check("_full" not in (js.get("gantt") or {}), "summary.json 不含甘特圖內部資料")
+    s2 = tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"drafts"}, OfflineBackend(), Path(tmp) / "d",
+                      log=lambda *a: None, draft_choice="risk,outcomes")
+    check([x["kind"] for x in s2["drafts"]["items"]] == ["risk", "outcomes"], "只選部分草稿、不選審查也能產")
 
 print()
 if fails:

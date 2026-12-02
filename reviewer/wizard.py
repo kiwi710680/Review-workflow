@@ -77,13 +77,23 @@ def choose_tasks() -> set[str]:
         if not picked:
             print("  請輸入清單中的數字。")
             continue
-        ready = picked & AVAILABLE
-        later = picked - AVAILABLE
-        if later:
-            print("  「" + "、".join(TASKS[t] for t in sorted(later)) + "」還在開發中，這次先略過。")
-        if ready:
-            return ready
-        print("  請至少選一項目前可用的功能（審查報告或架構圖）。")
+        return picked & AVAILABLE
+
+
+def choose_drafts() -> str:
+    from .drafts import KINDS
+    keys = list(KINDS)
+    print("\n要產哪些草稿？（Word 檔）")
+    print("  " + "　".join(f"{i} {v}" for i, v in enumerate(KINDS.values(), 1)))
+    while True:
+        raw = input("請輸入編號，可複選（例如 2,3；Enter = 全部）：").strip()
+        if not raw:
+            return "all"
+        picked = [keys[int(x) - 1] for x in raw.replace("，", ",").split(",")
+                  if x.strip().isdigit() and 1 <= int(x) <= len(keys)]
+        if picked:
+            return ",".join(picked)
+        print("  請輸入清單中的數字。")
 
 
 def choose_figures() -> str:
@@ -122,6 +132,7 @@ def run() -> int:
         print(f"  ・{Path(f).name}")
     tasks = choose_tasks()
     figure_choice = choose_figures() if "figures" in tasks else "all"
+    draft_choice = choose_drafts() if "drafts" in tasks else "all"
     menu = [(k, lab + ("" if available(k) else "（這台電腦找不到，請先安裝並登入）")) for k, lab in MENU]
     default = next((i for i, (k, _) in enumerate(MENU, 1) if available(k)), len(MENU))
     while True:
@@ -130,20 +141,23 @@ def run() -> int:
             break
         print("  這台電腦找不到這個模型的程式，請選其他項目。")
     start_year, pubmed, short = None, False, ""
-    if "review" in tasks:
+    if tasks & {"review", "gantt"}:
         raw = input("\n第 5 步：計畫第一年的西元年（例如 2027；不知道直接按 Enter）：").strip()
         start_year = int(raw) if raw.isdigit() and 2000 <= int(raw) <= 2100 else None
-        print("\n第 6 步：PubMed 新穎性檢索（只把研究主題的英文關鍵字送到 NCBI，不含計畫全文）")
+    wants_gap = "drafts" in tasks and (draft_choice == "all" or "gap" in draft_choice.split(","))
+    if "review" in tasks or wants_gap:
+        print("\n第 6 步：PubMed 文獻檢索（新穎性與研究缺口段落用；只把研究主題的英文關鍵字送到 NCBI，不含計畫全文）")
         pubmed = input("要檢索嗎？（Y/n）：").strip().lower() != "n"
+    if "review" in tasks:
         if backend != "offline":
             short = input("\n第 7 步：要記入前瞻驗證預測紀錄嗎？輸入計畫簡稱即記錄，直接 Enter 跳過：").strip()
 
     stem = next((Path(f).stem for f in files if "摘要" not in Path(f).stem), Path(files[0]).stem)
     out = ROOT / "reviews" / f"{stem}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-    print("\n開始執行，審查約需 8–10 分鐘、只產圖約 3–5 分鐘，請不要關閉這個視窗。\n")
+    print("\n開始執行，審查約需 8–10 分鐘、只產圖或甘特圖約 3–5 分鐘，請不要關閉這個視窗。\n")
     try:
         summary = run_tasks(files, tasks, make_backend(backend), out, figure_choice=figure_choice,
-                            start_year=start_year, pubmed=pubmed)
+                            start_year=start_year, pubmed=pubmed, draft_choice=draft_choice)
     except SystemExit as e:
         print(f"\n無法開始：{e}")
         return 1

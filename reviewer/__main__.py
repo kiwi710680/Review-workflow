@@ -4,12 +4,12 @@ r"""命令列入口。
   python -m reviewer review 計畫內容.pdf --backend offline        # 不送模型，測流程
   python -m reviewer render reviews\<資料夾>\review.json           # 重產報告
   python -m reviewer wizard                                        # 互動精靈（開始審查.bat）
-  python -m reviewer gantt plan.yaml / figures figure.yaml         # 額外功能
+  python -m reviewer run 計畫.pdf --do gantt,drafts                 # 甘特圖與經費、內容草稿
+  python -m reviewer gantt 填寫表.xlsx / figures figure.yaml       # 改完重產（不呼叫模型）
 """
 from __future__ import annotations
 
 import argparse
-import subprocess
 import sys
 import webbrowser
 from datetime import datetime
@@ -56,7 +56,7 @@ def main(argv=None) -> int:
     common.add_argument("--backend", default="claude-cli", choices=BACKENDS)
     common.add_argument("--model", default=None)
     common.add_argument("--effort", default=None, choices=["low", "medium", "high", "xhigh", "max"])
-    common.add_argument("--start-year", type=_pos_year, default=None, help="計畫第一年的西元年（日期一致檢查用）")
+    common.add_argument("--start-year", type=_pos_year, default=None, help="計畫第一年的西元年（日期一致檢查用；計畫書沒寫起始年月時，甘特圖以這一年的 8 月起算）")
     common.add_argument("--page-limit", type=int, default=25)
     common.add_argument("--no-pubmed", action="store_true", help="不做 PubMed 新穎性檢索")
     common.add_argument("--serial", action="store_true", help="不同時執行（委員逐一、審查與產圖依序）")
@@ -71,9 +71,12 @@ def main(argv=None) -> int:
     r.add_argument("--log-prediction", metavar="計畫簡稱", default=None,
                    help="把預測寫進 reviews/prediction_log.csv（前瞻驗證用）")
 
-    rn = sub.add_parser("run", parents=[common], help="選擇要做的工作：審查報告、架構圖（共用一次分析）")
+    rn = sub.add_parser("run", parents=[common], help="選擇要做的工作：審查報告、架構圖、甘特圖與經費、內容草稿（共用一次分析）")
     rn.add_argument("--do", default="review,figures",
-                    help="逗號分隔：review、figures（gantt、drafts 開發中），預設 review,figures")
+                    help="逗號分隔：review、figures、gantt、drafts，或 all；預設 review,figures")
+    rn.add_argument("--drafts", default="all",
+                    help="內容草稿：all，或逗號分隔 skeleton（骨架）、gap（研究缺口）、risk（風險備案）、"
+                         "outcomes（預期成果）、abstract（中英文摘要）")
     rn.add_argument("--figures", default="all",
                     help="架構圖：all＝4 種（推薦排第一）、recommended＝只產推薦、或版型字母如 AC")
     rn.add_argument("--log-prediction", metavar="計畫簡稱", default=None)
@@ -81,9 +84,9 @@ def main(argv=None) -> int:
     rr = sub.add_parser("render", help="從 review.json 重新產生報告")
     rr.add_argument("json", nargs="+")
     sub.add_parser("wizard", help="互動精靈")
-    g = sub.add_parser("gantt", help="甘特圖與三方比對（同事 gantt.py）")
+    g = sub.add_parser("gantt", help="依填寫表.xlsx（或同事格式的 plan.yaml）重產甘特圖與檢查，不呼叫模型")
     g.add_argument("plan")
-    g.add_argument("--out", default=None)
+    g.add_argument("--out", default=None, help="輸出資料夾；預設：xlsx 與填寫表同資料夾，yaml 另開資料夾")
     fgr = sub.add_parser("figures", help="依 figure.yaml 重畫架構圖（同資料夾的 architecture.pptx 與 PNG）")
     fgr.add_argument("figure")
     fgr.add_argument("--styles", default="ABCD", help="要畫的版型與順序，例如 CA")
@@ -103,8 +106,16 @@ def main(argv=None) -> int:
         return 0
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     if a.cmd == "gantt":
-        out = a.out or str(ROOT / "outputs" / f"gantt-{stamp}")
-        return subprocess.call([sys.executable, str(ROOT / "extras" / "gantt.py"), a.plan, "--out", out])
+        from .planning import from_file
+        try:
+            res = from_file(Path(a.plan), Path(a.out) if a.out else None)
+        except (ValueError, FileNotFoundError, OSError, KeyError) as e:
+            print(f"無法產生甘特圖：{e}", file=sys.stderr)
+            return 1
+        print(f"輸出：{res['out_dir']}（{'、'.join(res['files'].values())}）")
+        for f in res["findings"]:
+            print(f"  {'⚠️' if f['level'] == 'warn' else 'ℹ️'} [{f['area']}] {f['text']}")
+        return 0
     if a.cmd == "compare":
         from .compare import report as compare_report
         try:
@@ -143,15 +154,17 @@ def main(argv=None) -> int:
     try:
         if a.cmd == "run":
             from .tasks import run_tasks
-            tasks = {t.strip() for t in a.do.split(",") if t.strip()}
             from .tasks import TASKS
+            tasks = {t.strip() for t in a.do.split(",") if t.strip()}
+            if tasks == {"all"}:
+                tasks = set(TASKS)
             bad = sorted(tasks - set(TASKS))
             if bad or not tasks:
                 print(f"無法執行：--do 只能是 {'、'.join(TASKS)}（收到 {a.do}）", file=sys.stderr)
                 return 1
             summary = run_tasks(srcs, tasks, backend, out, figure_choice=a.figures, start_year=a.start_year,
                                 page_limit=a.page_limit, pubmed=not a.no_pubmed, parallel=not a.serial,
-                                use_cache=not a.no_cache or a.resume, resume=a.resume)
+                                use_cache=not a.no_cache or a.resume, resume=a.resume, draft_choice=a.drafts)
             res, html = summary.get("_review_result"), summary["_overview"]
         else:
             from .pipeline import run
@@ -163,7 +176,7 @@ def main(argv=None) -> int:
                          resume=a.resume)
             html = res["_paths"]["html"]
     except (ValueError, FileNotFoundError, RuntimeError) as e:
-        print(f"無法審查：{e}", file=sys.stderr)
+        print(f"無法{'執行' if a.cmd == 'run' else '審查'}：{e}", file=sys.stderr)
         return 1
     if a.log_prediction and res:
         from .predlog import append

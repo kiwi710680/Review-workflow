@@ -28,7 +28,8 @@ def load_config() -> dict:
 
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-PIPELINE_DEFAULT = {"images": {"extract": True, "reviewer": True, "revision": True, "novelty": False, "figure": True},
+PIPELINE_DEFAULT = {"images": {"extract": True, "reviewer": True, "revision": True, "novelty": False, "figure": True,
+                               "gantt": True, "draft": False},
                     "effort": {}, "reviewer_brief_notes": False}
 
 

@@ -32,7 +32,7 @@
 - `pipeline.prepare()`：讀檔＋硬性檢查＋架構對應矩陣；矩陣依「檔案內容＋版本＋模型＋起始年＋頁數上限」的指紋快取在
   `reviews/_cache/`（離線後端不快取），每次輸出 `analysis.json`。`pipeline.review()` 接著做步驟 3–8；`run()` 為舊介面。
 - `tasks.run_tasks()`：共用一次分析，審查與架構圖同時執行，寫 `summary.json` 與 `成果總覽.html`。
-  gantt、drafts 尚未提供，選了會列入 pending 並略過。
+  （v1.2.0 起 gantt、drafts 也可用，見上面 v1.2.0 一節。）
 - `figures.py`：模型（1 次）把矩陣精簡成同事 figure.yaml 格式 → 程式規則推薦版型 → 呼叫 `extras/figure_templates.py`
   的 draw_* 依推薦順序畫 → PowerPoint COM 轉 PNG → 每版型一份四段式 prompt。框內文字 ≤ 40 字，缺的寫 [需作者補]。
 - `extras/figure_templates.py` 的 8 pt 標籤改為 9 pt（always 清單：最小字約 9 pt）。
@@ -43,6 +43,15 @@
 - 近五年文獻起算年用今年 − 5（規格表 2021），不再是今年 − 4。
 - PubMed：`k in "PECOD"` 改為明確鍵；改用標準函式庫；單層失敗不影響其他層。
 - 參考文獻段落止於下一個（二）（三）大段，不再吃到文件結尾。
+
+## v1.2.0：甘特圖與經費、內容草稿
+
+- `run --do gantt`（`reviewer/planning.py`）：模型整理填寫表（工作項目、時程、人力、經費、資料來源，每列附頁碼），
+  程式檢查甘特圖、內文時程一致性與經費，產出 `甘特與經費/` 下的填寫表.xlsx、gantt.xlsx、gantt.png、工作項目段落.docx、檢查結果.md。
+  沒寫的時長不猜、不畫；計畫書沒附經費表就不審經費；`python -m reviewer gantt 填寫表.xlsx` 改完重產，不呼叫模型。
+- `run --do drafts [--drafts gap,risk]`（`reviewer/drafts.py`）：計畫骨架、研究缺口段落、風險與備案表、預期成果表、
+  中英文摘要，各一份 Word。PMID 只能用這次 PubMed 找到的、頁碼範圍、原文逐字核對、自誇用詞由程式事後檢查。
+- 兩者都不改審查流程，也不送給四位委員；要把甘特圖與經費結果併入第 ⑩ 點，需先用 `compare` 做品質比對。
 
 ## v1.1.1：加速與品質比對
 
