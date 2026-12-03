@@ -130,6 +130,13 @@ with tempfile.TemporaryDirectory() as tmp:
     check("{{" not in html and "{%" not in html and "�" not in html, "報告沒有殘留模板語法或亂碼")
     for sec in ["修改建議", "架構對應矩陣", "十大重點評分", "四位委員意見", "新穎性檢索", "自動硬性檢查", "需作者補充"]:
         check(sec in html, f"報告含「{sec}」")
+    order = [html.find(f'id="{i}"') for i in ["cm", "rv", "pt", "mx", "nv", "hc", "na"]]
+    check(-1 not in order and order == sorted(order), "章節順序：委員→建議→十大重點→矩陣→新穎性→硬性→需作者補充")
+    check("一致性與引用提醒" not in html and 'id="fl"' not in html, "一致性與引用提醒不放進報告")
+    nrev = len(res["revision"]["revisions"])
+    check(nrev == 0 or all(f'id="rv-{i}"' in html and f"建議 {i}<" in html for i in range(1, nrev + 1)),
+          "修改建議依序編號（建議 N、#rv-N）")
+    check(html.count('<details class="sum">') == 6, "六節各有一個收合的總結")
     check(set(res["reviews"]) == {"A", "B", "C", "D"} and res["panel"]["total"] is not None, "四位委員都有分數")
     check(res["novelty_search"]["error"] and "離線" in res["novelty_search"]["error"], "離線模式不送 NCBI")
     from reviewer.report import rerender
@@ -437,7 +444,7 @@ with tempfile.TemporaryDirectory() as tmp:
     hits = {h["text"]: h["count"] for h in hc.check_docx_revisions(dx)}
     check(hits == {"未接受的插入修訂": 1, "未接受的刪除修訂": 2, "註解": 1}, "DOCX 未接受的修訂與註解會被抓到")
 
-print("9. 甘特圖與經費、內容草稿")
+print("9. 甘特圖與經費、機器人稿件對照")
 with tempfile.TemporaryDirectory() as tmp:
     base = {"start_month": "", "years": 3, "has_gantt": False, "gantt_pages": [], "milestones": [], "text_timeline": [],
             "tasks": [{"id": "A1", "name": "IRB 與健保資料申請", "aim": "Aim 1", "start": 1, "months": 4, "prep": True,
@@ -551,10 +558,10 @@ with tempfile.TemporaryDirectory() as tmp:
     s = tk.run_tasks([SYN / "synthetic_flawed.pdf"], {"review", "figures", "gantt", "drafts"}, OfflineBackend(),
                      Path(tmp) / "all", log=lambda *a: None)
     ov = Path(s["_overview"]).read_text(encoding="utf-8")
-    dd = Path(tmp) / "all" / "草稿"
+    dd = Path(tmp) / "all" / "機器人稿件對照"
     check(s["tasks"] == ["review", "figures", "gantt", "drafts"] and not s["errors"], "四項功能一起執行，沒有失敗")
     check(all((dd / f"{v}.docx").exists() for v in dr.KINDS.values()), "五份草稿 Word 檔都產出")
-    check((Path(tmp) / "all" / "甘特與經費" / "填寫表.xlsx").exists() and "甘特圖與經費" in ov and "內容草稿" in ov
+    check((Path(tmp) / "all" / "甘特與經費" / "填寫表.xlsx").exists() and "甘特圖與經費" in ov and "機器人稿件對照" in ov
           and "{{" not in ov, "成果總覽有甘特圖與草稿區塊")
     js = json.loads((Path(tmp) / "all" / "summary.json").read_text(encoding="utf-8"))
     check("_full" not in (js.get("gantt") or {}), "summary.json 不含甘特圖內部資料")

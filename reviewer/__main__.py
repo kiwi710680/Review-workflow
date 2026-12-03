@@ -4,7 +4,7 @@ r"""命令列入口。
   python -m reviewer review 計畫內容.pdf --backend offline        # 不送模型，測流程
   python -m reviewer render reviews\<資料夾>\review.json           # 重產報告
   python -m reviewer wizard                                        # 互動精靈（開始審查.bat）
-  python -m reviewer run 計畫.pdf --do gantt,drafts                 # 甘特圖與經費、內容草稿
+  python -m reviewer run 計畫.pdf --do gantt,drafts                 # 甘特圖與經費、機器人稿件對照
   python -m reviewer gantt 填寫表.xlsx / figures figure.yaml       # 改完重產（不呼叫模型）
 """
 from __future__ import annotations
@@ -71,11 +71,11 @@ def main(argv=None) -> int:
     r.add_argument("--log-prediction", metavar="計畫簡稱", default=None,
                    help="把預測寫進 reviews/prediction_log.csv（前瞻驗證用）")
 
-    rn = sub.add_parser("run", parents=[common], help="選擇要做的工作：審查報告、架構圖、甘特圖與經費、內容草稿（共用一次分析）")
+    rn = sub.add_parser("run", parents=[common], help="選擇要做的工作：審查報告、架構圖、甘特圖與經費、機器人稿件對照（共用一次分析）")
     rn.add_argument("--do", default="review,figures",
                     help="逗號分隔：review、figures、gantt、drafts，或 all；預設 review,figures")
     rn.add_argument("--drafts", default="all",
-                    help="內容草稿：all，或逗號分隔 skeleton（骨架）、gap（研究缺口）、risk（風險備案）、"
+                    help="機器人稿件對照：all，或逗號分隔 skeleton（骨架）、gap（研究缺口）、risk（風險備案）、"
                          "outcomes（預期成果）、abstract（中英文摘要）")
     rn.add_argument("--figures", default="all",
                     help="架構圖：all＝4 種（推薦排第一）、recommended＝只產推薦、或版型字母如 AC")

@@ -65,7 +65,7 @@ def choose_tasks() -> set[str]:
     print("\n第 2 步：要做什麼？")
     for key, _, label in PRESETS:
         print(f"  {key}. {label}{'  ← 預設' if key == '3' else ''}")
-    print("  7. 自選（可複選，例如 1,2）：1 審查報告　2 架構圖　4 甘特圖與經費　5 草稿")
+    print("  7. 自選（可複選，例如 1,2）：1 審查報告　2 架構圖　4 甘特圖與經費　5 機器人稿件對照")
     single = {"1": "review", "2": "figures", "4": "gantt", "5": "drafts"}
     while True:
         raw = input("請輸入編號（Enter = 3）：").strip() or "3"
@@ -83,7 +83,7 @@ def choose_tasks() -> set[str]:
 def choose_drafts() -> str:
     from .drafts import KINDS
     keys = list(KINDS)
-    print("\n要產哪些草稿？（Word 檔）")
+    print("\n機器人稿件對照要產哪幾份？（Word 檔）")
     print("  " + "　".join(f"{i} {v}" for i, v in enumerate(KINDS.values(), 1)))
     while True:
         raw = input("請輸入編號，可複選（例如 2,3；Enter = 全部）：").strip()
@@ -140,7 +140,7 @@ def run() -> int:
         if available(backend):
             break
         print("  這台電腦找不到這個模型的程式，請選其他項目。")
-    start_year, pubmed, short = None, False, ""
+    start_year, pubmed = None, False
     if tasks & {"review", "gantt"}:
         raw = input("\n第 5 步：計畫第一年的西元年（例如 2027；不知道直接按 Enter）：").strip()
         start_year = int(raw) if raw.isdigit() and 2000 <= int(raw) <= 2100 else None
@@ -148,9 +148,7 @@ def run() -> int:
     if "review" in tasks or wants_gap:
         print("\n第 6 步：PubMed 文獻檢索（新穎性與研究缺口段落用；只把研究主題的英文關鍵字送到 NCBI，不含計畫全文）")
         pubmed = input("要檢索嗎？（Y/n）：").strip().lower() != "n"
-    if "review" in tasks:
-        if backend != "offline":
-            short = input("\n第 7 步：要記入前瞻驗證預測紀錄嗎？輸入計畫簡稱即記錄，直接 Enter 跳過：").strip()
+    # 前瞻驗證預測紀錄：精靈（bat）暫不詢問；需要時用指令列 --log-prediction <計畫簡稱>
 
     stem = next((Path(f).stem for f in files if "摘要" not in Path(f).stem), Path(files[0]).stem)
     out = ROOT / "reviews" / f"{stem}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
@@ -164,9 +162,6 @@ def run() -> int:
     except Exception as e:
         print(f"\n執行失敗：{type(e).__name__}：{e}")
         return 1
-    if short and summary.get("_review_result"):
-        from .predlog import append
-        print(f"預測已寫入：{append(summary['_review_result'], ROOT / 'reviews' / 'prediction_log.csv', short)}")
     html = Path(summary["_overview"]).resolve()
     print(f"\n成果總覽：{html}")
     webbrowser.open(html.as_uri())

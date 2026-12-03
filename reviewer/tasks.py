@@ -1,7 +1,7 @@
 """一個入口、一次分析、多種產出。
 
 run_tasks()：共用分析（prepare）只做一次；審查報告與架構圖同時執行；最後寫「成果總覽.html」。
-甘特圖與經費、架構圖、審查同時執行；內容草稿也同時開始，只有「研究缺口」「風險表」「預期成果表」
+甘特圖與經費、架構圖、審查同時執行；機器人稿件對照也同時開始，只有「研究缺口」「風險表」「預期成果表」
 會等同一次的審查或甘特圖完成，拿它們的結果當依據（沒選就各自處理）。
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from . import figures as fig
 from . import planning
 from .pipeline import prepare, review
 
-TASKS = {"review": "審查報告", "figures": "架構圖", "gantt": "甘特圖與經費", "drafts": "內容草稿"}
+TASKS = {"review": "審查報告", "figures": "架構圖", "gantt": "甘特圖與經費", "drafts": "機器人稿件對照"}
 ORDER = ["review", "figures", "gantt", "drafts"]
 AVAILABLE = set(TASKS)
 PRESETS = [  # 精靈第 2 步
@@ -26,7 +26,7 @@ PRESETS = [  # 精靈第 2 步
     ("2", {"figures"}, "架構圖（4 種版型＋推薦）"),
     ("3", {"review", "figures"}, "審查報告＋架構圖"),
     ("4", {"gantt"}, "甘特圖與經費（評估計畫書的時程與經費，產出可編輯甘特圖）"),
-    ("5", {"drafts"}, "內容草稿（骨架、研究缺口、風險備案、預期成果、中英文摘要）"),
+    ("5", {"drafts"}, "機器人稿件對照（骨架、研究缺口、風險備案、預期成果、中英文摘要）"),
     ("6", {"review", "figures", "gantt", "drafts"}, "全部"),
 ]
 
@@ -68,7 +68,7 @@ def run_tasks(paths: list, tasks: set[str], backend, out_dir: Path, figure_choic
         return results.get(name)
 
     def do_drafts():
-        return dr.make(an, out_dir / "草稿", choice=draft_kinds, pubmed=pubmed, parallel=parallel, log=log,
+        return dr.make(an, out_dir / "機器人稿件對照", choice=draft_kinds, pubmed=pubmed, parallel=parallel, log=log,
                        deps={"review": lambda: waiter("review"), "gantt": lambda: waiter("gantt")})
 
     jobs = {"review": do_review, "figures": do_figures, "gantt": do_gantt, "drafts": do_drafts}
@@ -190,7 +190,7 @@ details.fold>summary{cursor:pointer;padding:.2rem 0}details.fold.sub{margin:.2re
   <p class="muted">改填寫表後重跑（不呼叫模型）：<code>python -m reviewer gantt {{ g.dir }}\填寫表.xlsx</code>。時長沒寫的工作不會畫進甘特圖。</p>
 </section>{% endif %}
 
-{% if s.drafts %}{% set d = s.drafts %}<section class="card"><div class="row"><h2>內容草稿</h2><span class="muted">Word 檔，紅字 [需作者補…] 是要補的資料；請逐句核對後再用</span></div>
+{% if s.drafts %}{% set d = s.drafts %}<section class="card"><div class="row"><h2>機器人稿件對照</h2><span class="muted">Word 檔，紅字 [需作者補…] 是要補的資料；請逐句核對後再用</span></div>
   <ul>{% for it in d["items"] %}<li><a href="{{ d.dir }}/{{ it.file }}">{{ it.name }}</a>{% if it.need_author %}　<span class="pill warn">{{ it.need_author }} 處需作者補</span>{% endif %}
     {% for b in it.basis %}<div class="muted">{{ b }}</div>{% endfor %}
     {% for w in it.warnings %}<div class="muted">⚠️ {{ w }}</div>{% endfor %}</li>{% endfor %}</ul>

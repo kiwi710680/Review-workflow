@@ -1,4 +1,4 @@
-"""小型 Word 輸出：標題、段落、條列、表格。甘特圖段落草稿與內容草稿共用。"""
+"""小型 Word 輸出：標題、段落、條列、表格。甘特圖段落草稿與機器人稿件對照共用。"""
 from __future__ import annotations
 
 from pathlib import Path

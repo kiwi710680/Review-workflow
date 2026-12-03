@@ -1,4 +1,4 @@
-"""產生內容草稿（整合規格 v1 §2.5）：計畫骨架、研究缺口段落、風險與備案表、預期成果表、中英文摘要。
+"""產生機器人稿件對照（原名內容草稿；整合規格 v1 §2.5）：計畫骨架、研究缺口段落、風險與備案表、預期成果表、中英文摘要。
 
 每一項各呼叫模型一次（同時進行），產出一份 Word 檔。共同規則：
 - 只用計畫書與這次提供的資料；不捏造數字、文獻、機構。缺的寫 [需作者補：…]（Word 裡是紅字）。
@@ -114,7 +114,7 @@ def parse_choice(choice: str | None) -> list[str]:
     for part in re.split(r"[,，、\s]+", str(choice).strip()):
         k = names.get(part, part.lower())
         if k not in KINDS:
-            raise ValueError(f"不認得的草稿：{part}（可用 {'、'.join(KINDS)} 或 all）")
+            raise ValueError(f"不認得的機器人稿件對照：{part}（可用 {'、'.join(KINDS)} 或 all）")
         if k not in out:
             out.append(k)
     return [k for k in ORDER if k in out]
@@ -298,7 +298,7 @@ def _walk_pages(x):
 
 
 # ---------------------------------------------------------------- Word
-NOTE = "AI 草稿：只依計畫書與 PubMed 檢索結果產生，請逐句核對後再用。紅字 [需作者補…] 是要你補的資料。"
+NOTE = "機器人稿件對照（AI 產生）：只依計畫書與 PubMed 檢索結果產生，請逐句核對後再用。紅字 [需作者補…] 是要你補的資料。"
 
 
 def _pg(p) -> str:
@@ -435,7 +435,7 @@ def make(an, out_dir: Path, choice="all", deps: dict | None = None, pubmed: bool
             g = dep("gantt")
             d = {"gantt": _load_gantt(g)}
         records = state.get("records", {}) if kind == "gap" else {}
-        log(f"草稿：{KINDS[kind]}")
+        log(f"機器人稿件對照：{KINDS[kind]}")
         data = an.call("draft", RULES.format(tone=tone) + "\n\n" + TASKS[kind], SCHEMAS[kind],
                        context=context_for(kind, an, d), persona=kind)
         warns = postcheck(kind, data, an, records)
@@ -457,7 +457,7 @@ def make(an, out_dir: Path, choice="all", deps: dict | None = None, pubmed: bool
         try:
             return one(k)
         except Exception as e:
-            log(f"草稿「{KINDS[k]}」失敗：{type(e).__name__}：{e}")
+            log(f"機器人稿件對照「{KINDS[k]}」失敗：{type(e).__name__}：{e}")
             errors[k] = f"{type(e).__name__}：{e}"
             return None
 
@@ -470,10 +470,10 @@ def make(an, out_dir: Path, choice="all", deps: dict | None = None, pubmed: bool
             results[k] = safe(k)
     ok = [results[k] for k in kinds if results.get(k)]
     if not ok:
-        raise RuntimeError("所有草稿都失敗了：" + "；".join(f"{KINDS[k]}：{e}" for k, e in errors.items()))
+        raise RuntimeError("機器人稿件對照全部失敗：" + "；".join(f"{KINDS[k]}：{e}" for k, e in errors.items()))
     (out_dir / "drafts.json").write_text(json.dumps({"drafts": ok, "errors": errors}, ensure_ascii=False, indent=1),
                                          encoding="utf-8")
-    log(f"草稿：完成 {len(ok)} 份" + (f"，失敗 {len(errors)} 份" if errors else ""))
+    log(f"機器人稿件對照：完成 {len(ok)} 份" + (f"，失敗 {len(errors)} 份" if errors else ""))
     return {"dir": out_dir.name, "items": [{k: v for k, v in r.items() if k != "data"} for r in ok],
             "errors": {KINDS[k]: e for k, e in errors.items()}}
 
